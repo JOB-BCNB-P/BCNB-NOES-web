@@ -139,6 +139,12 @@ function syncToggle() {
   btn.setAttribute('aria-expanded', desktopMQ.matches ? String(!html.classList.contains('nav-collapsed')) : String(html.classList.contains('nav-open')));
 }
 
+// Path prefix to the site root ('' or '../'), taken from how this page links base.css.
+function assetBase() {
+  const href = document.querySelector('link[rel="stylesheet"][href$="css/base.css"]')?.getAttribute('href') || 'css/base.css';
+  return href.slice(0, -'css/base.css'.length);
+}
+
 // Builds the common page frame and returns the <main> element to fill.
 // nav items: { href, label, current, icon? } or a group { label, icon?, id?, children: [items] }
 export function renderShell({ identity, nav = [], onSignOut }) {
@@ -155,7 +161,7 @@ export function renderShell({ identity, nav = [], onSignOut }) {
     title: 'เปิด/ปิดเมนู', onclick: () => (desktopMQ.matches ? setCollapsed(!html.classList.contains('nav-collapsed')) : setDrawer(!html.classList.contains('nav-open'))) },
   icon('menu', 22));
   const brand = () => el('a', { class: 'brand', href: './' },
-    el('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'N'),
+    el('img', { class: 'brand-logo', src: `${assetBase()}img/logo.png`, alt: 'ตราวิทยาลัยพยาบาลบรมราชชนนี กรุงเทพ', width: 52, height: 45 }),
     el('span', { class: 'brand-text' }, el('span', { class: 'brand-name' }, 'ระบบสอบออนไลน์ NOES'),
       el('span', { class: 'brand-sub' }, 'วิทยาลัยพยาบาลบรมราชชนนี กรุงเทพ')));
   const topbar = el('header', { class: 'topbar' }, toggle, brand(),

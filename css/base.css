@@ -94,8 +94,9 @@ h3 { font-size: 16px; }
 .nav-toggle:hover, .nav-close:hover { background: var(--secondary); color: var(--primary); }
 .nav-toggle:active, .nav-close:active { transform: scale(.94); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; color: var(--text); }
-.brand-mark { flex: none; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, var(--primary), var(--accent)); color: #fff;
-  display: grid; place-items: center; font-weight: 700; font-size: 18px; box-shadow: var(--shadow-sm); }
+.brand-logo { flex: none; width: auto; height: 46px; object-fit: contain; }
+.login-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.login-logo { width: auto; height: 96px; object-fit: contain; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .brand-name { font-weight: 700; font-size: 17px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -154,7 +155,8 @@ h3 { font-size: 16px; }
     transition: transform var(--t) var(--ease), visibility 0s linear var(--t); }
   html.nav-open .sidenav { transform: none; visibility: visible; transition: transform var(--t) var(--ease), visibility 0s; }
   .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
-  .drawer-head .brand-sub { white-space: normal; }
+  .drawer-head .brand-name, .drawer-head .brand-sub { white-space: normal; }
+  .drawer-head .brand-sub { display: block; }
   .drawer-user { display: flex; flex-direction: column; padding: 8px 14px 10px; margin-bottom: 4px; background: var(--secondary); border-radius: 12px; }
   .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 65; background: rgba(10, 22, 45, .45); opacity: 0; pointer-events: none;
     transition: opacity var(--t) var(--ease); }
