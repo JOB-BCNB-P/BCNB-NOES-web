@@ -7,6 +7,40 @@ function safeAppend(node) {
   return node;
 }
 
+const REDUCED_MOTION = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// Save the drawn top bar + sidebar for the next page of this tab (see js/core/shell-cache.js).
+function saveShell(root) {
+  try {
+    const copy = root.cloneNode(true);
+    copy.querySelectorAll('dialog, .toast-host').forEach((n) => n.remove());
+    const c = copy.querySelector('.content');
+    if (c) c.replaceChildren();
+    sessionStorage.setItem('noes-shell', copy.innerHTML);
+  } catch { /* storage full or unavailable: pages still work, just without the instant frame */ }
+}
+
+// In-page tab changes (#hash): fade the new content in.
+window.addEventListener('hashchange', () => {
+  const c = document.querySelector('.content');
+  if (!c || REDUCED_MOTION()) return;
+  c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap');
+  setTimeout(() => c.classList.remove('swap'), 400);
+});
+
+// Soft ripple where a button or menu item is pressed (pure decoration; ignored with reduced motion).
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target.closest?.('.btn, .nav-link, .guide-tab, .qbtn, .opt');
+  if (!t || t.disabled || REDUCED_MOTION()) return;
+  const r = t.getBoundingClientRect();
+  const d = Math.max(r.width, r.height) * 2;
+  const dot = document.createElement('span');
+  dot.className = 'ripple';
+  dot.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  t.append(dot);
+  setTimeout(() => dot.remove(), 600);
+}, { passive: true });
+
 export function el(tag, attrs = {}, ...children) {
   const node = safeAppend(document.createElement(tag));
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -276,8 +310,14 @@ export function renderShell({ identity, nav = [], onSignOut }) {
       el('div', { class: 'nav-list' }, looseLocal.map((n) => link(n)))) : null);
   const backdrop = el('div', { class: 'nav-backdrop', 'aria-hidden': 'true', onclick: () => setDrawer(false) });
   const main = el('main', { class: 'content', id: 'main' });
+  const wasCached = root.hasAttribute('data-cached-shell');
+  root.removeAttribute('data-cached-shell');
   root.append(topbar, el('div', { class: 'shell' }, sidenav, backdrop, main));
+  if (wasCached) main.classList.add('no-enter');           // the frame was already on screen: only the content fades in
+  main.classList.add('entering');                          // first content of the page rises in gently
+  setTimeout(() => main.classList.remove('entering'), 1500);
   syncToggle();
+  saveShell(root);
   return main;
 }
 
@@ -296,6 +336,14 @@ export function openDialog(title, body, okLabel = 'บันทึก', okClass 
     const dlg = el('dialog', { style: wide ? 'width:min(920px,96vw)' : null }, form);
     document.body.append(dlg);
     dlg.addEventListener('close', () => { resolve(dlg.returnValue === 'ok' ? form : null); dlg.remove(); });
+    // smooth close: play the closing animation, then close (validation has already passed when submit fires)
+    const smoothClose = (value) => {
+      if (dlg.classList.contains('closing')) return;
+      dlg.classList.add('closing');
+      setTimeout(() => dlg.close(value), REDUCED_MOTION() ? 0 : 160);
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); smoothClose(e.submitter?.value || 'ok'); });
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); smoothClose('cancel'); });
     dlg.showModal();
   });
 }

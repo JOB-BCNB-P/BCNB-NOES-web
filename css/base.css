@@ -3,7 +3,7 @@
  * Blue = navigation, primary buttons, headings. Light theme only.
  * Sidebar: expanded on desktop (collapsible to icons), slide-in drawer on phones/tablets (< 1024px).
  * Status is never shown by colour alone: badges/tiles/alerts carry an icon and text. */
-@import url("https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap");
+/* Font: Sarabun, loaded by a <link> in each page head (parallel, not a serial @import). */
 
 :root {
   color-scheme: light;
@@ -264,6 +264,37 @@ dialog::backdrop { background: rgba(10, 22, 45, .5); animation: noes-fade-in var
   animation: spin .9s linear infinite; margin: 0 auto; }
 
 /* ---------- motion ---------- */
+/* smooth page-to-page moves (Chrome/Edge 126+, Safari 18.2+): top bar and sidebar stay put, the content cross-fades */
+@view-transition { navigation: auto; }
+.topbar { view-transition-name: noes-topbar; }
+@media (min-width: 1024px) { .sidenav { view-transition-name: noes-sidenav; } }
+::view-transition-group(root) { animation-duration: 240ms; animation-timing-function: var(--ease); }
+::view-transition-old(root) { animation: 160ms var(--ease) both noes-vt-out; }
+::view-transition-new(root) { animation: 240ms var(--ease) both noes-vt-in; }
+::view-transition-group(noes-topbar), ::view-transition-group(noes-sidenav) { animation-duration: 240ms; }
+@keyframes noes-vt-out { to { opacity: 0; } }
+@keyframes noes-vt-in { from { opacity: 0; transform: translateY(6px); } }
+.content.no-enter { animation: none; }
+.content.entering > *, .content.swap > * { animation: noes-rise 280ms var(--ease) both; }
+.content.entering > *:nth-child(2), .content.swap > *:nth-child(2) { animation-delay: 30ms; }
+.content.entering > *:nth-child(3), .content.swap > *:nth-child(3) { animation-delay: 60ms; }
+.content.entering > *:nth-child(4), .content.swap > *:nth-child(4) { animation-delay: 90ms; }
+.content.entering > *:nth-child(n+5), .content.swap > *:nth-child(n+5) { animation-delay: 120ms; }
+@keyframes noes-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.shell-wait { display: grid; place-items: center; min-height: 40vh; animation: noes-fade-in 400ms var(--ease) 200ms both; }
+/* dialogs close as smoothly as they open */
+dialog.closing { animation: noes-pop-out 160ms var(--ease) both; }
+dialog.closing::backdrop { animation: noes-fade-out 160ms var(--ease) both; }
+@keyframes noes-pop-out { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes noes-fade-out { to { opacity: 0; } }
+/* press ripple on buttons and menu items */
+.btn, .nav-link, .guide-tab, .opt, .qbtn { position: relative; overflow: hidden; }
+.ripple { position: absolute; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .16; transform: scale(0);
+  animation: noes-ripple 560ms var(--ease) forwards; }
+.btn-primary .ripple, .btn-danger .ripple, .nav-sub[aria-current] .ripple { background: #fff; opacity: .28; }
+@keyframes noes-ripple { to { transform: scale(1); opacity: 0; } }
+.nav-link:active { transform: scale(.985); transition-duration: 80ms; }
+.nav-caret, .nav-link .ico { will-change: transform; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes noes-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes noes-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -427,6 +458,8 @@ details > summary { cursor: pointer; color: var(--primary); }
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   .spinner { animation: spin 1.6s linear infinite !important; }
 }
