@@ -42,8 +42,9 @@ export async function editSubject(s) {
   const form = await openDialog('แก้ไขรายวิชา', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
     el('label', { class: 'field' }, 'รหัสวิชา', code), el('label', { class: 'field' }, 'ชื่อรายวิชา', name)), 'บันทึก');
   if (!form) return false;
-  const { error } = await supabase.from('subjects').update({ code: code.value.trim(), name_th: name.value.trim() }).eq('id', s.id);
+  const { data, error } = await supabase.from('subjects').update({ code: code.value.trim(), name_th: name.value.trim() }).eq('id', s.id).select('id');
   if (error) { toast(error.code === '23505' ? 'รหัสวิชานี้มีอยู่แล้ว' : cleanMessage(error.message), 'error'); return false; }
+  if (!data || !data.length) { toast('บันทึกไม่สำเร็จ — ท่านไม่มีสิทธิ์แก้ไขรายวิชานี้', 'error'); return false; }  // RLS filtered the row
   toast('บันทึกแล้ว', 'ok');
   return true;
 }

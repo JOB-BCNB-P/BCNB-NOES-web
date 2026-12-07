@@ -167,8 +167,9 @@ async function renameBank(b) {
   const name = el('input', { class: 'input', required: true, maxlength: 200, value: b.name });
   const form = await openDialog('แก้ไขชื่อคลังข้อสอบ', el('label', { class: 'field' }, 'ชื่อคลัง', name), 'บันทึก');
   if (!form) return;
-  const { error } = await supabase.from('question_banks').update({ name: name.value.trim() }).eq('id', b.id);
+  const { data, error } = await supabase.from('question_banks').update({ name: name.value.trim() }).eq('id', b.id).select('id');
   if (error) return toast(cleanMessage(error.message), 'error');
+  if (!data || !data.length) return toast('บันทึกไม่สำเร็จ — ท่านไม่มีสิทธิ์แก้ไขคลังนี้', 'error');
   toast('บันทึกแล้ว', 'ok'); route();
 }
 
