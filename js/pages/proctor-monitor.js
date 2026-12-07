@@ -1,8 +1,10 @@
 // Live monitor for one exam: many students at once, progress, connection, risk, strikes, alerts, pending review,
-// student timeline and proctor tools. Realtime (topic exam:<id>) triggers a refresh; polling every 15 s is the fallback.
+// student timeline and proctor tools. Realtime (topic exam:<id>) triggers a refresh; polling every 10 s is the fallback.
+// A new strike / disqualification shows a bell 🔔 / siren 🚨 at the student's name and sounds a siren on THIS screen.
 import { requireAccess, signOut } from '../core/auth.js';
 import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, openDialog, askReason, queryParam, fmtDateTime, fmtTime } from '../core/ui.js';
+import { unlockAudio, audioReady, siren } from '../core/sound.js';
 import { SESSION_LABELS, RISK_LABELS, ALL_EVENT_LABELS, REVIEW_LABELS, parseDevice, fmtDuration, fmtAgo, sortRows, toCSV } from '../core/monitor-util.js';
 
 const id = await requireAccess(['proctor', 'admin']);
@@ -17,6 +19,52 @@ let rows = [], alerts = [], pending = [], exam = null, rights = { extend: false,
 const f = { q: '', room: '', group: '', status: '', risk: '', offline: false, sort: 'code' };
 let fetchedAt = Date.now(), refreshTimer = null, firstLoad = true;
 const ui = {};
+const SOUND_KEY = 'noes-proctor-siren';
+let soundOn = (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })();
+let prevState = null;              // session_id → "strikes|status" from the previous refresh
+const fresh = new Map();           // session_id → time the alert started (row animation)
+function soundButton() {
+  const b = el('button', { class: 'btn btn-ghost btn-sm sound-btn', type: 'button' });
+  const paint = () => {
+    const needsTap = soundOn && !audioReady();
+    b.textContent = !soundOn ? '🔇 เสียงไซเรน: ปิด' : needsTap ? '🔊 แตะเพื่อเปิดเสียงไซเรน' : '🔊 เสียงไซเรน: เปิด';
+    b.classList.toggle('needs-tap', needsTap);
+    b.setAttribute('aria-pressed', String(soundOn));
+  };
+  b.addEventListener('click', () => {
+    if (soundOn && !audioReady()) unlockAudio();
+    else { soundOn = !soundOn; if (soundOn) unlockAudio(); try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* ignore */ } }
+    setTimeout(paint, 50);
+  });
+  document.addEventListener('pointerdown', () => { if (soundOn) { unlockAudio(); setTimeout(paint, 50); } }, { once: true });
+  paint();
+  return b;
+}
+// compare with the previous refresh: new strike → bell, new disqualification → siren
+function detectNewAlerts(list) {
+  const now = new Map(list.map((r) => [r.session_id, `${r.strike_count}|${r.status}`]));
+  if (prevState) {
+    let alarm = false;
+    for (const r of list) {
+      const before = prevState.get(r.session_id);
+      if (before === undefined || before === now.get(r.session_id)) continue;
+      const [bs] = before.split('|');
+      if (r.strike_count > Number(bs) || (r.status === 'terminated_due_to_misconduct' && !before.endsWith('terminated_due_to_misconduct'))) {
+        fresh.set(r.session_id, Date.now()); alarm = true;
+      }
+    }
+    if (alarm && soundOn) siren();
+  }
+  prevState = now;
+}
+function alertIcon(r) {
+  const isNew = Date.now() - (fresh.get(r.session_id) || 0) < 60_000;
+  if (r.status === 'terminated_due_to_misconduct')
+    return el('span', { class: `alert-icon siren-icon${isNew ? ' is-new' : ''}`, title: 'หมดสิทธิ์สอบ (Strike 2/2)', role: 'img', 'aria-label': 'หมดสิทธิ์สอบ' }, '🚨', el('span', {}, 'หมดสิทธิ์'));
+  if (r.strike_count >= 1)
+    return el('span', { class: `alert-icon bell-icon${isNew ? ' is-new' : ''}`, title: `เตือนครั้งที่ ${r.strike_count}/2`, role: 'img', 'aria-label': `เตือนครั้งที่ ${r.strike_count}` }, '🔔', el('span', {}, `เตือน ${r.strike_count}/2`));
+  return null;
+}
 
 async function init() {
   loading(main);
@@ -34,12 +82,13 @@ async function init() {
       el('div', {}, el('div', { class: 'muted small' }, exam ? `${exam.subjects?.code} ${exam.subjects?.name_th}` : ''), el('h1', {}, exam?.title || 'ติดตามการสอบ')),
       el('div', { class: 'toolbar' }, ui.updated,
         rights.extend ? el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: extendRoom }, 'เพิ่มเวลาทั้งห้อง') : null,
+        soundButton(),
         el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: exportCsv }, 'Export CSV'),
         el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => refresh() }, 'รีเฟรช'))),
     ui.tiles, ui.filters, el('div', { class: 'monitor-grid' }, el('div', {}, ui.table), ui.side));
   await refresh();
   subscribe();
-  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 15_000);
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 10_000);
   setInterval(tickRemaining, 1000);
 }
 
@@ -54,6 +103,7 @@ async function refresh() {
     ]);
     firstLoad = false;
     rows = r; alerts = a.data || []; pending = p.data || [];
+    detectNewAlerts(rows);
     fetchedAt = Date.now();
     ui.updated.textContent = `อัปเดต ${fmtTime(new Date().toISOString())} น.`;
     drawTiles(); drawFilters(); drawTable(); drawSide();
@@ -134,9 +184,9 @@ function drawTable() {
     el('tbody', {}, list.map((r) => {
       const d = parseDevice(r.device?.ua);
       const live = ['in_progress', 'locked'].includes(r.status);
-      return el('tr', { class: `mrow${r.strike_count ? ' has-strike' : ''}`, tabindex: '0', onclick: () => detail(r.session_id),
+      return el('tr', { class: `mrow${r.strike_count ? ' has-strike' : ''}${Date.now() - (fresh.get(r.session_id) || 0) < 60_000 ? ' row-alarm' : ''}`, tabindex: '0', onclick: () => detail(r.session_id),
         onkeydown: (e) => { if (e.key === 'Enter') detail(r.session_id); } },
-        el('td', { class: 'mname' }, el('b', {}, r.student_code), el('div', { class: 'small' }, r.full_name || r.email),
+        el('td', { class: 'mname' }, el('div', { class: 'mname-top' }, el('b', {}, r.student_code), alertIcon(r)), el('div', { class: 'small' }, r.full_name || r.email),
           el('div', { class: 'small muted' }, [r.room, r.class_group].filter(Boolean).join(' · ')),
           r.device ? el('div', { class: 'small muted' }, `${d.type} · ${d.browser} · ${d.os}`) : null),
         el('td', {}, badge(SESSION_LABELS[r.status] || [r.status, 'badge-neutral']),
@@ -236,6 +286,21 @@ async function detail(sessionId) {
       if (!form) return false;
       await rpc('proctor_extend_time', { p_session_id: sessionId, p_minutes: Number(min.value), p_reason: reason.value }); toast('เพิ่มเวลาแล้ว', 'ok');
     }, rights.extend && ['not_started', 'in_progress', 'locked'].includes(s.status)),
+    act('คืนสิทธิ์สอบ', 'btn-primary', async () => {
+      const last = [...(t.strikes || [])].filter((k) => k.status !== 'revoked').sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+      const lost = last?.at ? Math.min(60, Math.max(0, Math.ceil((Date.now() - new Date(last.at).getTime()) / 60000))) : 0;
+      const reason = el('textarea', { class: 'input', rows: 3, required: true, minlength: 5, placeholder: 'เช่น โทรศัพท์มีสายเรียกเข้า ตรวจสอบแล้วไม่ได้ตั้งใจ' });
+      const min = el('input', { class: 'input', type: 'number', min: 0, max: 60, value: lost });
+      const all = el('input', { type: 'checkbox' });
+      const form = await openDialog(`คืนสิทธิ์สอบ — ${s.student_code}`, el('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+        el('div', { class: 'alert alert-info' }, 'ใช้เมื่อตรวจสอบแล้วว่านักศึกษาออกจากหน้าข้อสอบโดยไม่ได้ตั้งใจ ระบบยกเลิก Strike ครั้งล่าสุด นักศึกษาเข้าสอบต่อได้ (เครื่องเดิมหรือเครื่องใหม่) และแจ้งผู้ดูแลระบบให้พิจารณาปิดเรื่อง'),
+        el('label', { class: 'field' }, 'เหตุผล (จำเป็น)', reason),
+        el('label', { class: 'field' }, `เวลาชดเชย (นาที) — เสียไปประมาณ ${lost} นาที`, min),
+        el('label', { class: 'check' }, all, 'ยกเลิก Strike ทั้งหมด (ไม่ใช่เฉพาะครั้งล่าสุด)')), 'ยืนยันคืนสิทธิ์สอบ');
+      if (!form) return false;
+      await rpc('proctor_reinstate_session', { p_session_id: sessionId, p_reason: reason.value, p_extra_minutes: Number(min.value) || 0, p_revoke_all: all.checked });
+      toast('คืนสิทธิ์สอบแล้ว — นักศึกษาเข้าสอบต่อได้', 'ok');
+    }, rights.strike && s.status === 'terminated_due_to_misconduct'),
     act('บันทึกหมายเหตุ', 'btn-ghost', async () => {
       const note = el('textarea', { class: 'input', rows: 3, required: true });
       const cat = el('select', { class: 'input' }, [['note', 'หมายเหตุทั่วไป'], ['technical', 'ปัญหาทางเทคนิค'], ['misconduct', 'พฤติกรรมไม่เหมาะสม'], ['other', 'อื่น ๆ']].map(([v, l]) => el('option', { value: v }, l)));

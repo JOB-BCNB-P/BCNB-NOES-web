@@ -290,12 +290,25 @@ async function antiCheatCard() {
   const strike = Object.fromEntries(STRIKE_KEYS.map((k) => [k, el('input', { type: 'checkbox', checked: c.strike_event_types.includes(k) })]));
   const auto = Object.fromEntries(STRIKE_KEYS.map((k) => [k, el('input', { type: 'checkbox', checked: c.auto_strike_event_types.includes(k), disabled: TECHNICAL.has(k) || PENDING_ONLY.has(k),
     title: PENDING_ONLY.has(k) ? 'ใช้แบบรอพิจารณาเท่านั้น' : null })]));
+  const lockSecs = el('input', { class: 'input', type: 'number', min: 0, max: 600, value: c.leave_lock_seconds ?? 0, style: 'width:90px',
+    'aria-label': 'ล็อกชั่วคราวกี่วินาที' });
+  const strict = el('input', { type: 'checkbox', checked: c.strike_policy_enabled && c.auto_strike_event_types.includes('tab_switch') });
+  // strict leave mode = leaving the page is an Auto-Strike: 1st → lock + warning, 2nd → disqualified
+  const applyStrict = () => {
+    if (strict.checked) {
+      policy.checked = true; strike.tab_switch.checked = true; auto.tab_switch.checked = true;
+      if (Number(minTab.value) > 1) minTab.value = 1;
+      if (!Number(lockSecs.value)) lockSecs.value = 10;
+    } else { auto.tab_switch.checked = false; lockSecs.value = 0; }
+  };
+  strict.addEventListener('change', applyStrict);
   const save = async () => {
     try {
       await rpc('admin_save_anticheat', { p_exam_id: examId, p: {
         event_weights: Object.fromEntries(Object.entries(weights).map(([k, i]) => [k, Number(i.value) || 0])),
         risk_thresholds: Object.fromEntries(Object.entries(th).map(([k, i]) => [k, Number(i.value)])),
         strike_policy_enabled: policy.checked, fullscreen_required: fs.checked, tab_switch_min_seconds: Number(minTab.value) || 0,
+        leave_lock_seconds: Number(lockSecs.value) || 0,
         strike_event_types: STRIKE_KEYS.filter((k) => strike[k].checked),
         auto_strike_event_types: STRIKE_KEYS.filter((k) => auto[k].checked && strike[k].checked),
       } });
@@ -304,6 +317,14 @@ async function antiCheatCard() {
   };
   card.append(
     el('div', {}, el('label', { class: 'check' }, policy, 'เปิดใช้มาตรการ 2 Strike'), el('label', { class: 'check' }, fs, 'บังคับโหมดเต็มจอ (อุปกรณ์ที่รองรับ)')),
+    el('div', { class: 'strict-box' },
+      el('label', { class: 'check', style: 'font-weight:600' }, strict, '🔒 โหมดเข้มงวด: ออกจากหน้าข้อสอบ (สลับแอป/แท็บ) = ล็อกทันที และครั้งที่ 2 หมดสิทธิ์สอบ'),
+      el('ul', { class: 'small', style: 'margin:0;padding-left:20px' },
+        el('li', {}, 'ใช้ได้ทั้ง iPhone, iPad, Android และคอมพิวเตอร์ — ระบบรู้เมื่อนักศึกษากลับมาที่หน้าข้อสอบ (ห้ามการสลับแอปไม่ได้ แต่บันทึกและลงโทษได้)'),
+        el('li', {}, 'ครั้งที่ 1: หน้าจอล็อกพร้อมนับถอยหลัง เซิร์ฟเวอร์ไม่รับคำตอบจนหมดเวลา เวลาสอบยังเดินต่อ'),
+        el('li', {}, 'ครั้งที่ 2: ยุติการสอบทันที ผู้คุมสอบที่มีสิทธิ์ "ยืนยัน Strike" คืนสิทธิ์ได้หากตรวจแล้วไม่ได้ตั้งใจ'),
+        el('li', {}, 'หน้าจอผู้คุมสอบขึ้นกระดิ่ง 🔔 / ไซเรน 🚨 ที่ชื่อนักศึกษา และมีเสียงแจ้งเตือนที่เครื่องผู้คุมสอบ')),
+      el('label', { class: 'field', style: 'max-width:360px' }, 'ล็อกชั่วคราวกี่วินาที (ครั้งที่ 1)', lockSecs)),
     el('label', { class: 'field', style: 'max-width:360px' }, 'สลับหน้าจอนานกว่ากี่วินาทีจึงส่งให้พิจารณา', minTab),
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
       el('thead', {}, el('tr', {}, ['เหตุการณ์', 'นับเป็น Strike (รอพิจารณา)', 'Auto-Strike (ไม่ต้องรอ)'].map((h) => el('th', {}, h)))),

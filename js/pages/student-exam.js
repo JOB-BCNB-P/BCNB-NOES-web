@@ -4,6 +4,7 @@ import { supabase, rpc } from '../core/supabase-client.js';
 import { el, clear, toast, openDialog, queryParam, fmtDate, fmtTime, fmtDateTime, fmtCountdown, QUESTION_TYPES } from '../core/ui.js';
 import { createStore, mergeServer, setAnswer, pendingItems, applyAck, isAnswered, cleanAnswer, deviceId } from '../core/exam-sync.js';
 import { createGuard, EVENT_LABELS, fullscreenSupported, isFullscreen, enterFullscreen } from '../core/anti-cheat.js';
+import { unlockAudio, beep } from '../core/sound.js';
 
 await requireAccess(['student']);
 const sessionId = queryParam('session');
@@ -57,6 +58,8 @@ function handle(r) {
   syncClock(r);
   checkStrike(r);
   showProctorMessages(r);
+  if (r.code === 'TEMP_LOCKED' || r.lock_seconds_left > 0) { showLeaveLock(r); if (r.code === 'TEMP_LOCKED') return; }
+  else if (leaveLock.pending && r.code === 'IN_PROGRESS' && r.logged !== undefined) hideLeaveLock();  // event answer: no lock this time
   if (r.code === 'IN_PROGRESS' && r.questions) return startPaper(r);
   if (r.code === 'IN_PROGRESS') return; // heartbeat/save during the exam
   if (r.code === 'SUBMITTED') store.clear();
@@ -74,6 +77,7 @@ const SCREENS = {
 };
 
 function statusScreen(r) {
+  hideLeaveLock();
   stopAll();
   paper = null;
   if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
@@ -369,6 +373,7 @@ function checkStrike(r) {
   knownStrikes = r.strike_count;
   if (r.code !== 'IN_PROGRESS' && r.code !== 'LOCKED') return; // DISQUALIFIED shows its own screen
   drawStrikeBanner(r);
+  if (r.lock_seconds_left > 0) return; // the lock screen carries the warning
   openDialog('คำเตือนครั้งที่ 1', el('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     el('p', { style: 'margin:0' }, `ระบบตรวจพบการกระทำที่ผิดระเบียบการสอบ${r.last_strike?.label ? `: ${r.last_strike.label}` : ''}`),
     el('div', { class: 'alert alert-error' }, 'หากพบอีก 1 ครั้ง ระบบจะยุติการสอบทันทีและหมดสิทธิ์สอบในรายวิชานี้'),
@@ -376,8 +381,58 @@ function checkStrike(r) {
   'รับทราบ', 'btn-primary', { cancel: false });
 }
 
+// ---------------------------------------------------------------- leave lock (strict mode)
+// Strike 1 for leaving the page locks the paper for a few seconds. The countdown comes from the server, which also
+// refuses answers until then — this screen is only the visible part of the lock.
+const leaveLock = { el: null, timer: null, until: 0, pending: false };
+function lockScreen() {
+  if (leaveLock.el) return leaveLock.el;
+  const n = el('div', { class: 'll-count num', 'aria-live': 'assertive' }, '…');
+  const sub = el('div', { class: 'll-sub' }, 'กำลังตรวจสอบกับเซิร์ฟเวอร์…');
+  leaveLock.el = el('div', { class: 'overlay ll-overlay', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'll-title' },
+    el('div', { class: 'll-box' },
+      el('div', { class: 'll-ring' }, el('span', { 'aria-hidden': 'true' }, '🔒')),
+      el('h2', { id: 'll-title' }, 'ถูกล็อกชั่วคราว'),
+      el('p', {}, 'ตรวจพบการออกจากหน้าข้อสอบ'),
+      sub, n,
+      el('p', { class: 'small' }, 'กรุณารอจนกว่าจะกลับเข้าสู่ข้อสอบ'),
+      el('p', { class: 'll-warn small' }, 'หากออกจากหน้าข้อสอบอีกครั้ง ระบบจะยุติการสอบและหมดสิทธิ์สอบในรายวิชานี้ทันที'),
+      el('p', { class: 'll-note' }, 'เหตุการณ์นี้ถูกบันทึกและแจ้งผู้คุมสอบแล้ว')));
+  leaveLock.el._n = n; leaveLock.el._sub = sub;
+  document.body.append(leaveLock.el);
+  beep();
+  return leaveLock.el;
+}
+function showLeaveLock(r) {
+  const box = lockScreen();
+  if (r) {
+    leaveLock.pending = false;
+    leaveLock.until = serverNow() + (r.lock_seconds_left || 0) * 1000;
+    if (r.lock_until) leaveLock.until = new Date(r.lock_until).getTime();
+    const no = r.last_strike?.strike_no || r.strike_count || 1;
+    box._sub.textContent = `ครั้งที่ ${no} · ล็อก ${Math.max(1, Math.round((leaveLock.until - serverNow()) / 1000))} วินาที`;
+  } else leaveLock.pending = true;  // shown at once on return; the server answer sets the real countdown
+  clearInterval(leaveLock.timer);
+  const step = () => {
+    if (leaveLock.pending) return;
+    const left = Math.ceil((leaveLock.until - serverNow()) / 1000);
+    if (left <= 0) { hideLeaveLock(); scheduleSync(300); return; }
+    box._n.textContent = String(left);
+  };
+  step();
+  leaveLock.timer = setInterval(step, 250);
+  // safety: if the server never answers (offline), release after 20 s; the server still enforces its own lock
+  if (leaveLock.pending) setTimeout(() => { if (leaveLock.pending) hideLeaveLock(); }, 20_000);
+}
+function hideLeaveLock() {
+  clearInterval(leaveLock.timer);
+  leaveLock.el?.remove();
+  leaveLock.el = null; leaveLock.pending = false;
+}
+
 let noticeAt = 0;
 function notice(type) {
+  if (type === 'tab_switch' && paper?.anti_cheat?.leave_is_strike) { showLeaveLock(null); return; } // the lock screen says it all
   if (Date.now() - noticeAt < 1500) return; // one toast per burst
   noticeAt = Date.now();
   toast(`ระบบบันทึกเหตุการณ์: ${EVENT_LABELS[type] || type}`, 'error', 5000);
@@ -397,11 +452,14 @@ function showGate(initial) {
         el('li', {}, 'ห้ามคัดลอก ตัด หรือวางข้อความ — การวางข้อความในข้ออัตนัยนับเป็นการกระทำผิดทันที'),
         el('li', {}, 'ห้ามเข้าสอบจากอุปกรณ์มากกว่า 1 เครื่องพร้อมกัน'),
         el('li', {}, 'ห้ามจับภาพหน้าจอ — การกดปุ่ม Print Screen ถูกบันทึกและผู้คุมสอบอาจพิจารณาเป็นความผิด'),
+        paper?.anti_cheat?.leave_is_strike ? el('li', { class: 'll-rule' }, el('b', {},
+          `ออกจากหน้าข้อสอบหรือสลับแอป ครั้งที่ 1 = ล็อก ${paper.anti_cheat.leave_lock_seconds || 0} วินาทีและเตือน · ครั้งที่ 2 = หมดสิทธิ์สอบทันที`)) : null,
         el('li', {}, el('b', {}, 'กระทำผิดครั้งที่ 1 = คำเตือน · ครั้งที่ 2 = ยุติการสอบและหมดสิทธิ์สอบในรายวิชานี้')),
         el('li', {}, 'อินเทอร์เน็ตหลุดไม่นับเป็นความผิด คำตอบถูกเก็บไว้ในเครื่องและส่งให้เมื่อกลับมาออนไลน์'))
         : el('p', { style: 'margin:0' }, 'ระบบบันทึกการออกจากโหมดเต็มจอแล้ว กดปุ่มเพื่อกลับไปทำข้อสอบต่อ'),
       go));
   go.addEventListener('click', async () => {
+    unlockAudio();
     try { if (fsNeeded && !isFullscreen()) await enterFullscreen(); } catch { toast('เบราว์เซอร์ไม่อนุญาตโหมดเต็มจอ กรุณาแจ้งผู้คุมสอบ', 'error'); }
     try { sessionStorage.setItem(`noes.rules.${sessionId}`, '1'); } catch { /* ignore */ }
     if (!fsNeeded || isFullscreen()) gate.remove();
