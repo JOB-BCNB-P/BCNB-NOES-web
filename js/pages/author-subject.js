@@ -125,7 +125,7 @@ function drawQuestions(host) {
     && (!filters.type || x.type === filters.type)
     && (!filters.clo || (filters.clo === '-' ? !x.clo_codes.length : x.clo_codes.includes(filters.clo)))
     && (!q || x.stem.toLowerCase().includes(q) || (x.blueprint_tag || '').toLowerCase().includes(q)));
-  const tbody = el('tbody', {}, list.map((x, i) => el('tr', { style: x.clo_codes.length ? null : 'background:#FFF7ED' },
+  const tbody = el('tbody', {}, list.map((x, i) => el('tr', { class: x.clo_codes.length ? null : 'row-warn', title: x.clo_codes.length ? null : 'ยังไม่ผูก CLO' },
     el('td', { class: 'num' }, String(i + 1)),
     el('td', { style: 'max-width:520px' }, el('div', { style: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, x.stem),
       x.group_id ? el('span', { class: 'badge badge-neutral' }, 'สถานการณ์ร่วม') : null),

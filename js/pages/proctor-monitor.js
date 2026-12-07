@@ -170,7 +170,7 @@ function drawSide() {
         : el('p', { class: 'muted small', style: 'margin:0' }, 'ไม่มีการแจ้งเตือนที่ยังไม่รับทราบ')),
     el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
       el('h2', {}, `รอพิจารณา (${pending.length})`),
-      pending.length ? pending.map((ev) => el('div', { class: 'alert-item lv-medium' },
+      pending.length ? pending.map((ev) => el('div', { class: 'alert-item lv-medium pending-item' },
         el('div', { class: 'small' }, el('b', {}, nameOf(ev.session_id)), ` · ${fmtTime(ev.client_ts || ev.server_ts)}`),
         el('div', { class: 'small' }, ALL_EVENT_LABELS[ev.event_type] || ev.event_type,
           ev.duration_ms != null ? ` · ${Math.round(ev.duration_ms / 1000)} วินาที` : '', ev.meta?.key ? ` · ${ev.meta.key}` : ''),

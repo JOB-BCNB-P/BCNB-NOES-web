@@ -47,7 +47,7 @@ async function open(r) {
   const decision = el('textarea', { class: 'input', rows: 3, maxlength: 3000 }, r.decision || '');
   const form = await openDialog('พิจารณาเหตุการณ์', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
     el('div', { class: 'small' }, el('b', {}, CATEGORY[r.category] || r.category), ` · ${fmtDateTime(r.created_at)}`),
-    el('pre', { class: 'small', style: 'white-space:pre-wrap;margin:0;background:#F8FAFC;padding:10px;border-radius:8px' }, r.description),
+    el('pre', { class: 'small', style: 'white-space:pre-wrap;margin:0;background:var(--surface-2);padding:10px;border-radius:8px' }, r.description),
     r.exam_sessions ? el('p', { class: 'small', style: 'margin:0' }, `สถานะการสอบของนักศึกษา: ${r.exam_sessions.status} · Strike ${r.exam_sessions.strike_count}/2 · `,
       el('a', { href: `exam.html?id=${r.exam_id}` }, 'ไปหน้าจัดการการสอบ (ยกเลิก Strike/คืนสิทธิ์)')) : null,
     (acts || []).length ? el('details', {}, el('summary', { class: 'small' }, `ประวัติการดำเนินการ (${acts.length})`),

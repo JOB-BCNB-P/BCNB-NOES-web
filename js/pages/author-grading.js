@@ -53,7 +53,7 @@ function draw() {
       el('span', { class: 'small muted' }, blind ? `ผู้สอบ #${String(idx + 1).padStart(3, '0')}` : `${a.student_code} ${a.full_name || ''}`)),
     el('div', { class: 'small muted' }, 'โจทย์'), el('div', { style: 'white-space:pre-line' }, a.stem),
     el('div', { class: 'small muted' }, 'คำตอบของนักศึกษา'),
-    el('div', { style: 'white-space:pre-wrap;background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:12px;min-height:120px' }, a.answer_text || ''),
+    el('div', { style: 'white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;min-height:120px' }, a.answer_text || ''),
     a.graded_at ? el('div', { class: 'small muted' }, `ตรวจแล้ว ${fmtDateTime(a.graded_at)} โดย ${a.graded_by_name || '—'} · ${a.awarded_points} คะแนน`) : null,
     el('div', { class: 'toolbar' }, el('label', { class: 'field' }, 'คะแนน', pts), comment),
     el('div', { class: 'toolbar', style: 'justify-content:space-between' },

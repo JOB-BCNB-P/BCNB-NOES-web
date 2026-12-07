@@ -3,6 +3,8 @@ import { requireAccess, signOut } from '../core/auth.js';
 import { rpc } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, fmtDateTime, fmtTime, examStatusBadge } from '../core/ui.js';
 
+const RISK_TH = Object.freeze({ low: 'ต่ำ', medium: 'ปานกลาง', high: 'สูง', critical: 'วิกฤต' });
+
 const id = await requireAccess(['proctor', 'admin']);
 const isAdmin = id.roles.includes('admin');
 const main = renderShell({
@@ -40,7 +42,10 @@ async function draw() {
         stat('ระงับ', r.locked, r.locked ? 'warn' : ''), stat('หมดสิทธิ์', r.disqualified, r.disqualified ? 'bad' : ''),
         stat('รอพิจารณา', r.pending_events, r.pending_events ? 'warn' : ''), stat('แจ้งเตือน', r.open_alerts, r.open_alerts ? 'warn' : '')),
       el('div', { class: 'risk-bar', title: 'ระดับความเสี่ยง (เครื่องมือคัดกรอง ไม่ใช่หลักฐาน)' },
-        ['low', 'medium', 'high', 'critical'].map((k) => el('span', { class: `rb rb-${k}`, style: `flex:${r[`risk_${k}`] || 0}` }, r[`risk_${k}`] ? String(r[`risk_${k}`]) : '')))));
+        ['low', 'medium', 'high', 'critical'].map((k) => el('span', { class: `rb rb-${k}`, style: `flex:${r[`risk_${k}`] || 0}`,
+          title: `${RISK_TH[k]}: ${r[`risk_${k}`] || 0} คน` }, r[`risk_${k}`] ? String(r[`risk_${k}`]) : ''))),
+      el('div', { class: 'risk-legend', 'aria-label': 'คำอธิบายระดับความเสี่ยง' },
+        ['low', 'medium', 'high', 'critical'].map((k) => el('span', { class: `lg-${k}` }, `${RISK_TH[k]} ${r[`risk_${k}`] || 0}`)))));
   }
 }
 
