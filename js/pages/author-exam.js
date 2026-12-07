@@ -2,6 +2,7 @@
 import { requireAccess, signOut } from '../core/auth.js';
 import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, queryParam, examStatusBadge, QUESTION_TYPES } from '../core/ui.js';
+import { confirmDelete } from '../core/author-actions.js';
 
 const id = await requireAccess(['exam_author', 'admin']);
 const examId = queryParam('id');
@@ -33,7 +34,9 @@ async function draw() {
   clear(main).append(
     el('div', { class: 'toolbar', style: 'justify-content:space-between' },
       el('div', {}, el('div', { class: 'muted small' }, `${exam.subjects.code} ${exam.subjects.name_th}`), el('h1', {}, exam.title)),
-      examStatusBadge(exam.status)),
+      el('div', { class: 'toolbar', style: 'gap:8px' }, examStatusBadge(exam.status),
+        locked() ? null : el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => {
+          if (await confirmDelete('exam', examId, exam.title)) location.replace(`subject.html?id=${exam.subject_id}#exams`); } }, 'ลบชุดข้อสอบนี้'))),
     locked() ? el('div', { class: 'alert alert-info' }, 'ข้อสอบถูกล็อกแล้ว (กำหนดเวลาสอบแล้ว) — แก้ไขโครงสร้าง ชุดข้อสอบ และ Blueprint ไม่ได้ ติดต่อผู้ดูแลระบบหากต้องกลับเป็นร่าง') : null,
     settingsCard(), criteriaCard(), blueprintCard(), setsCard(), await readinessCard());
 }

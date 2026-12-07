@@ -1,7 +1,8 @@
-// Exam author: subjects they author and their exams. Content management arrives in Phase 4.
+// Exam author / admin: subjects they author and their exams — create, edit and delete subjects.
 import { requireAccess, signOut } from '../core/auth.js';
 import { supabase } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast } from '../core/ui.js';
+import { confirmDelete, editSubject } from '../core/author-actions.js';
 
 const id = await requireAccess(['exam_author', 'admin']);
 const main = renderShell({
@@ -19,14 +20,17 @@ async function load() {
   clear(main).append(el('div', { class: 'toolbar', style: 'justify-content:space-between' },
     el('h1', {}, 'รายวิชาที่ฉันจัดทำข้อสอบ'),
     el('button', { class: 'btn btn-primary', type: 'button', onclick: openCreate }, '+ สร้างรายวิชาที่จะสอบ')));
-  main.append(el('p', { class: 'muted small', style: 'margin:0' }, 'การจัดการคลังข้อสอบ CLO และชุดข้อสอบจะเปิดใช้ใน Phase 4'));
   if (error) { main.append(el('div', { class: 'alert alert-error' }, error.message)); return; }
   // RLS returns every active subject name; keep only those this user authors (exams visible = authored)
   const mine = id.roles.includes('admin') ? data : data.filter((s) => authored.has(s.id));
   if (!mine.length) { main.append(el('div', { class: 'card' }, 'ยังไม่มีรายวิชา กด "สร้างรายวิชาที่จะสอบ" เพื่อเริ่ม')); return; }
   for (const s of mine) {
     main.append(el('section', { class: 'card' },
-      el('div', { class: 'muted small' }, s.code), el('h2', {}, el('a', { href: `subject.html?id=${s.id}` }, s.name_th)),
+      el('div', { class: 'toolbar', style: 'justify-content:space-between;align-items:flex-start' },
+        el('div', {}, el('div', { class: 'muted small' }, s.code), el('h2', {}, el('a', { href: `subject.html?id=${s.id}` }, s.name_th))),
+        el('div', { class: 'toolbar', style: 'gap:6px' },
+          el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => { if (await editSubject(s)) load(); } }, 'แก้ไข'),
+          el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => { if (await confirmDelete('subject', s.id, `${s.code} ${s.name_th}`)) load(); } }, 'ลบ'))),
       el('div', { class: 'toolbar', style: 'margin-top:6px' }, ['clo:CLO', 'bank:คลังข้อสอบ', 'exams:ชุดข้อสอบ'].map((t) => { const [h, l] = t.split(':'); return el('a', { class: 'btn btn-ghost btn-sm', href: `subject.html?id=${s.id}#${h}` }, l); })),
       el('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' },
         (s.examinations || []).length ? s.examinations.map((e) => el('li', {}, el('a', { href: `exam.html?id=${e.id}` }, e.title), ` · สถานะ ${e.status} · เกณฑ์ผ่าน ${e.pass_percent}% · `,

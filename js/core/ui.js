@@ -3,7 +3,7 @@
 // node.append() that skips null/undefined/false (native append would insert the text "null")
 const nativeAppend = Element.prototype.append;
 function safeAppend(node) {
-  node.append = (...children) => nativeAppend.apply(node, children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append = (...children) => nativeAppend.apply(node, children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
 
@@ -17,7 +17,7 @@ export function el(tag, attrs = {}, ...children) {
     else if (k === 'dataset') Object.assign(node.dataset, v);
     else node.setAttribute(k, v === true ? '' : String(v));
   }
-  for (const c of children.flat()) {
+  for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
     node.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
@@ -220,6 +220,9 @@ export function renderShell({ identity, nav = [], onSignOut }) {
   const groups = store.get(GROUP_KEY, {});
   const mainItems = markCurrent(roleMenu(identity.roles || []), assetBase());
   const local = pageItems(nav, mainItems);
+  const currentMain = mainItems.flatMap((i) => i.children || [i]).find((i) => i.current);
+  if (currentMain && local.length) currentMain.pages = local;
+  const looseLocal = currentMain ? [] : local;   // no matching menu item: fall back to a separate section
 
   const toggle = el('button', { class: 'nav-toggle', type: 'button', 'aria-controls': 'sidenav', 'aria-label': 'เปิด/ปิดเมนู',
     title: 'เปิด/ปิดเมนู', onclick: () => (desktopMQ.matches ? setCollapsed(!html.classList.contains('nav-collapsed')) : setDrawer(!html.classList.contains('nav-open'))) },
@@ -235,9 +238,14 @@ export function renderShell({ identity, nav = [], onSignOut }) {
 
   const link = (n, child = false) => {
     const label = String(n.label).replace(/^←\s*/, '');
-    return el('a', { class: child ? 'nav-link nav-sub' : 'nav-link', href: n.href, 'aria-current': n.current ? 'page' : null, title: label,
+    const a = el('a', { class: child ? 'nav-link nav-sub' : 'nav-link', href: n.href, 'aria-current': n.current ? 'page' : null, title: label,
       onclick: () => { if (!desktopMQ.matches) setDrawer(false); } },
     child ? null : icon(n.icon || guessIcon(n.label)), el('span', { class: 'nav-label' }, label));
+    if (!n.pages?.length) return a;
+    // the selected menu's own sections (tabs of this page) appear right under it as a sub-menu
+    return [a, el('div', { class: `nav-pages${child ? ' deep' : ''}`, role: 'group', 'aria-label': `เมนูย่อยของ ${label}` },
+      n.pages.map((pg) => el('a', { class: 'nav-link nav-sub nav-page', href: pg.href, 'aria-current': pg.current ? 'page' : null,
+        title: String(pg.label), onclick: () => { if (!desktopMQ.matches) setDrawer(false); } }, el('span', { class: 'nav-label' }, String(pg.label)))))];
   };
   const group = (g, i) => {
     const gid = g.id || `g${i}`;
@@ -261,8 +269,8 @@ export function renderShell({ identity, nav = [], onSignOut }) {
       el('button', { class: 'nav-close', type: 'button', 'aria-label': 'ปิดเมนู', onclick: () => { setDrawer(false); toggle.focus(); } }, icon('close', 22))),
     el('div', { class: 'drawer-user' }, el('b', {}, who), el('span', { class: 'small muted' }, roles)),
     el('div', { class: 'nav-list' }, mainItems.map((n, i) => (n.children ? group(n, i) : link(n)))),
-    local.length ? el('div', { class: 'nav-local' }, el('div', { class: 'nav-heading' }, el('span', { class: 'nav-label' }, 'ในหน้านี้')),
-      el('div', { class: 'nav-list' }, local.map((n) => link(n)))) : null);
+    looseLocal.length ? el('div', { class: 'nav-local' }, el('div', { class: 'nav-heading' }, el('span', { class: 'nav-label' }, 'ในหน้านี้')),
+      el('div', { class: 'nav-list' }, looseLocal.map((n) => link(n)))) : null);
   const backdrop = el('div', { class: 'nav-backdrop', 'aria-hidden': 'true', onclick: () => setDrawer(false) });
   const main = el('main', { class: 'content', id: 'main' });
   root.append(topbar, el('div', { class: 'shell' }, sidenav, backdrop, main));

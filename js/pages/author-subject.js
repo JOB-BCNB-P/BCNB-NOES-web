@@ -2,6 +2,7 @@
 import { requireAccess, signOut } from '../core/auth.js';
 import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, openDialog, queryParam, examStatusBadge, QUESTION_TYPES } from '../core/ui.js';
+import { confirmDelete, editSubject } from '../core/author-actions.js';
 import { parseCSV, toQuestionRecords, questionCsvTemplate } from '../core/csv.js';
 
 const id = await requireAccess(['exam_author', 'admin']);
@@ -38,7 +39,9 @@ async function loadBase() {
 
 function header(title, ...actions) {
   return el('div', { class: 'toolbar', style: 'justify-content:space-between' },
-    el('div', {}, el('div', { class: 'muted small' }, `${subject.code} ${subject.name_th}`), el('h1', {}, title)),
+    el('div', {}, el('div', { class: 'muted small toolbar', style: 'gap:6px' }, `${subject.code} ${subject.name_th}`,
+      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', title: 'แก้ไขรหัส/ชื่อรายวิชา', onclick: async () => { if (await editSubject(subject)) route(); } }, 'แก้ไขรายวิชา')),
+      el('h1', {}, title)),
     el('div', { class: 'toolbar' }, actions));
 }
 
@@ -59,7 +62,9 @@ function showClos() {
   const tbody = el('tbody', {}, clos.map((c) => el('tr', {},
     el('td', {}, el('b', {}, c.code)), el('td', {}, c.description),
     el('td', {}, el('span', { class: `badge ${c.active ? 'badge-ok' : 'badge-neutral'}` }, c.active ? 'ใช้งาน' : 'ปิดใช้งาน')),
-    el('td', {}, el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editClo(c) }, 'แก้ไข')))));
+    el('td', {}, el('div', { class: 'toolbar', style: 'gap:6px;flex-wrap:nowrap' },
+      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editClo(c) }, 'แก้ไข'),
+      el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => { if (await confirmDelete('clo', c.id, `${c.code} — ${c.description}`)) route(); } }, 'ลบ'))))));
   main.append(clos.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
     el('thead', {}, el('tr', {}, ['รหัส', 'คำอธิบาย', 'สถานะ', ''].map((h) => el('th', {}, h)))), tbody))
     : el('div', { class: 'card' }, 'ยังไม่มี CLO'));
@@ -104,7 +109,12 @@ async function showBank() {
   const host = el('div');
   const redraw = () => { Object.assign(filters, { q: search.value, type: typeSel.value, clo: cloSel.value, active: actSel.value }); drawQuestions(host); };
   [search, typeSel, cloSel, actSel].forEach((x) => x.addEventListener(x === search ? 'input' : 'change', redraw));
-  main.append(el('div', { class: 'toolbar' }, el('label', { class: 'field', style: 'min-width:220px' }, 'คลัง', bankSel), search, typeSel, cloSel, actSel), host);
+  const curBank = banks.find((b) => b.id === bankId);
+  const bankTools = el('div', { class: 'toolbar', style: 'gap:6px;align-self:flex-end' },
+    el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => renameBank(curBank) }, 'แก้ไขชื่อคลัง'),
+    el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => {
+      if (await confirmDelete('bank', curBank.id, curBank.name)) { bankId = null; route(); } } }, 'ลบคลัง'));
+  main.append(el('div', { class: 'toolbar' }, el('label', { class: 'field', style: 'min-width:220px' }, 'คลัง', bankSel), bankTools, search, typeSel, cloSel, actSel), host);
   await loadQuestions();
   drawQuestions(host);
 }
@@ -135,7 +145,9 @@ function drawQuestions(host) {
     el('td', {}, el('div', { class: 'toolbar', style: 'gap:6px;flex-wrap:nowrap' },
       el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editQuestion(x) }, 'แก้ไข'),
       el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => copyQuestion(x) }, 'คัดลอก'),
-      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => toggleActive(x) }, x.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'))))));
+      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => toggleActive(x) }, x.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'),
+      el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => {
+        if (await confirmDelete('question', x.id, x.stem.slice(0, 80))) { await loadQuestions(); drawQuestions(host); } } }, 'ลบ'))))));
   clear(host).append(el('p', { class: 'muted small', style: 'margin:0 0 8px' }, `${list.length} ข้อ`),
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
       el('thead', {}, el('tr', {}, ['#', 'โจทย์', 'ประเภท', 'CLO', 'คะแนน', 'ความยาก', 'แท็ก', ''].map((h) => el('th', {}, h)))), tbody)));
@@ -149,6 +161,15 @@ async function newBank() {
   if (error) return toast(cleanMessage(error.message), 'error');
   bankId = data.id;
   route();
+}
+
+async function renameBank(b) {
+  const name = el('input', { class: 'input', required: true, maxlength: 200, value: b.name });
+  const form = await openDialog('แก้ไขชื่อคลังข้อสอบ', el('label', { class: 'field' }, 'ชื่อคลัง', name), 'บันทึก');
+  if (!form) return;
+  const { error } = await supabase.from('question_banks').update({ name: name.value.trim() }).eq('id', b.id);
+  if (error) return toast(cleanMessage(error.message), 'error');
+  toast('บันทึกแล้ว', 'ok'); route();
 }
 
 async function toggleActive(x) {
@@ -290,7 +311,10 @@ async function showExams() {
     el('tbody', {}, data.map((e) => el('tr', {}, el('td', {}, e.title), el('td', {}, examStatusBadge(e.status)),
       el('td', { class: 'num' }, String(e.questions_per_set)), el('td', { class: 'num' }, String(e.sets_count)),
       el('td', { class: 'num' }, `${e.duration_minutes} นาที`), el('td', { class: 'num' }, `${e.pass_percent}%`),
-      el('td', {}, el('a', { class: 'btn btn-ghost btn-sm', href: `exam.html?id=${e.id}` }, 'เปิด'))))))));
+      el('td', {}, el('div', { class: 'toolbar', style: 'gap:6px;flex-wrap:nowrap' },
+        el('a', { class: 'btn btn-ghost btn-sm', href: `exam.html?id=${e.id}` }, e.status === 'draft' ? 'แก้ไข' : 'เปิด'),
+        e.status === 'draft' ? el('button', { class: 'btn btn-ghost btn-sm btn-del', type: 'button', onclick: async () => {
+          if (await confirmDelete('exam', e.id, e.title)) showExams(); } }, 'ลบ') : null))))))));
 }
 
 async function newExam() {
