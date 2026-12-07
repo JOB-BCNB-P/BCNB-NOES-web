@@ -89,6 +89,7 @@ const ICONS = Object.freeze({
   database: ['M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3z', 'M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
   award: ['M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', 'M8.5 14 7 22l5-3 5 3-1.5-8'],
   logout: ['M15 4h4v16h-4', 'M10 17l5-5-5-5', 'M15 12H3'],
+  help: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.8', 'M12 17h.01'],
 });
 export function icon(name, size = 20) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -163,12 +164,14 @@ function roleMenu(roles) {
         { href: 'admin/incidents.html', label: 'เหตุการณ์ / Incident' },
         { href: 'admin/staff.html', label: 'เจ้าหน้าที่และ Audit' },
       ] },
-      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users' });
+      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users' },
+      { href: 'guide/', label: 'ขั้นตอนการใช้งาน', icon: 'help' });
     return items;
   }
   if (has('exam_author')) items.push({ href: 'author/', label: 'รายวิชาของฉัน', icon: 'book', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] });
   if (has('proctor')) items.push({ href: 'proctor/', label: 'ติดตามการสอบวันนี้', icon: 'eye', also: ['proctor/monitor.html'] });
   if (has('exam_author') || has('proctor')) items.push({ href: 'reports/', label: 'รายงาน', icon: 'chart' });
+  if (has('exam_author') || has('proctor')) items.push({ href: 'guide/', label: 'ขั้นตอนการใช้งาน', icon: 'help' });
   if (has('student')) items.push({ href: 'student/#exams', label: 'ข้อสอบ', icon: 'clipboard' }, { href: 'student/#results', label: 'ผลคะแนนสอบ', icon: 'award' });
   return items;
 }
