@@ -148,7 +148,7 @@ function assetBase() {
 
 // ---------- role-based main menu (the same on every page, so it never "disappears") ----------
 // Paths are relative to the site root; `also` lists sub-pages that belong to the item.
-function roleMenu(roles) {
+export function roleMenu(roles) {
   const has = (r) => roles.includes(r);
   const items = [];
   if (has('admin')) {
@@ -164,7 +164,7 @@ function roleMenu(roles) {
         { href: 'admin/incidents.html', label: 'เหตุการณ์ / Incident' },
         { href: 'admin/staff.html', label: 'เจ้าหน้าที่และ Audit' },
       ] },
-      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users' },
+      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users', also: ['admin/preview.html'] },
       { href: 'guide/', label: 'ขั้นตอนการใช้งาน', icon: 'help' });
     return items;
   }

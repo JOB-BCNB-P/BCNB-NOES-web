@@ -2,7 +2,7 @@
 // All writes go through SECURITY DEFINER RPCs that re-check user.manage and write the audit trail.
 import { requireAccess, signOut } from '../core/auth.js';
 import { supabase, rpc } from '../core/supabase-client.js';
-import { el, clear, renderShell, loading, toast, fmtDateTime, ROLE_LABELS, STATUS_LABELS } from '../core/ui.js';
+import { el, clear, renderShell, loading, toast, fmtDateTime, icon, ROLE_LABELS, STATUS_LABELS } from '../core/ui.js';
 import { parseCSV, toUserRecords, userCsvTemplate } from '../core/csv.js';
 import { adminNav } from './admin-nav.js';
 
@@ -82,6 +82,8 @@ function row(u) {
     el('td', { class: 'num small' }, fmtDateTime(u.last_seen_at)),
     el('td', { class: 'num' }, String(u.active_sessions ?? 0)),
     el('td', {}, el('div', { class: 'toolbar', style: 'gap:6px;flex-wrap:nowrap' },
+      el('a', { class: 'btn btn-ghost btn-sm btn-icon btn-eye', href: `preview.html?user=${u.id}`, title: `ดูมุมมองของ ${u.full_name || u.email}`,
+        'aria-label': `ดูมุมมองของ ${u.full_name || u.email} (อ่านอย่างเดียว)` }, icon('eye', 18)),
       el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => openUser(u) }, 'แก้ไข'),
       u.status === 'suspended'
         ? el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => setStatus(u, 'active') }, 'เปิดใช้งาน')
