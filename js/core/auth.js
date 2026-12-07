@@ -16,7 +16,7 @@ export const STATUS_MESSAGES = Object.freeze({
   AUTH_SUSPENDED: 'บัญชีของท่านถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
   SESSION_REVOKED: 'การเข้าสู่ระบบนี้ถูกยกเลิกโดยผู้ดูแลระบบ กรุณาเข้าสู่ระบบใหม่',
   SESSION_EXPIRED: 'หมดเวลาการเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่',
-  SIGNED_OUT: 'ออกจากระบบเรียบร้อยแล้ว',
+  SIGNED_OUT: 'ออกจากระบบ NOES เรียบร้อยแล้ว — บัญชี Google ในเบราว์เซอร์นี้ยังเข้าสู่ระบบอยู่ หากใช้เครื่องร่วมกับผู้อื่น โปรดออกจากบัญชี Google ด้วย',
 });
 
 export async function signInWithGoogle() {
@@ -74,12 +74,23 @@ export function goToLogin(code) {
   location.replace(url.href);
 }
 
+// Wipes personal data left in this tab before leaving. Kept on purpose: the device id (multi-device check) and
+// unsynced exam answers/anti-cheat events, which only that student's authenticated session can send.
+function clearPrivatePageData() {
+  try { sessionStorage.clear(); } catch { /* storage unavailable */ }
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  const app = document.getElementById('app');
+  if (app) app.replaceChildren();
+  document.title = 'NOES';
+}
+
 let signingOut = false;
 export async function signOut(code = 'SIGNED_OUT') {
   signingOut = true;
   stopWatch();
-  try { await rpc('end_session'); } catch { /* session may already be invalid */ }
-  await supabase.auth.signOut({ scope: 'local' });
+  try { await rpc('end_session'); } catch { /* session may already be invalid */ }   // ends this app session on the server
+  try { await supabase.auth.signOut({ scope: 'local' }); } catch { /* token already gone */ } // removes this browser's NOES login only
+  clearPrivatePageData();
   goToLogin(code);
 }
 

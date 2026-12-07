@@ -133,6 +133,8 @@ h3 { font-size: 16px; }
 .nav-group[aria-expanded="true"] + .nav-children .nav-sub { visibility: visible; transition-delay: 0s; }
 .nav-children .nav-sub[aria-current="page"] { background: var(--primary-soft); color: var(--primary); font-weight: 600; box-shadow: inset 3px 0 0 var(--primary); }
 .drawer-head, .drawer-user { display: none; }
+.nav-local { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.nav-heading { padding: 4px 14px 6px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .nav-backdrop { display: none; }
 .content { flex: 1 1 auto; min-width: 0; padding: 22px 24px 48px; display: flex; flex-direction: column; gap: 16px;
   animation: noes-fade-in var(--t) var(--ease) both; }
@@ -144,6 +146,7 @@ h3 { font-size: 16px; }
   html.nav-collapsed .nav-label, html.nav-collapsed .nav-caret { opacity: 0; width: 0; flex: 0; pointer-events: none; }
   html.nav-collapsed .nav-children { grid-template-rows: 0fr !important; }
   html.nav-collapsed .nav-children .nav-sub { visibility: hidden !important; }
+  html.nav-collapsed .nav-heading { visibility: hidden; height: 0; padding: 0; }
   html.nav-collapsed .nav-group.has-current { background: var(--primary-soft); }
 }
 

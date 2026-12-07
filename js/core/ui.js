@@ -145,6 +145,68 @@ function assetBase() {
   return href.slice(0, -'css/base.css'.length);
 }
 
+// ---------- role-based main menu (the same on every page, so it never "disappears") ----------
+// Paths are relative to the site root; `also` lists sub-pages that belong to the item.
+function roleMenu(roles) {
+  const has = (r) => roles.includes(r);
+  const items = [];
+  if (has('admin')) {
+    items.push(
+      { href: 'admin/', label: 'ภาพรวมระบบ', icon: 'home' },
+      { id: 'exam', label: 'การสอบ', icon: 'clipboard', children: [
+        { href: 'admin/exams.html', label: 'การสอบทั้งหมด', also: ['admin/exam.html'] },
+        { href: 'proctor/', label: 'ติดตามการสอบวันนี้', also: ['proctor/monitor.html'] },
+        { href: 'author/', label: 'รายวิชาและข้อสอบ', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] },
+      ] },
+      { id: 'report', label: 'รายงานและตรวจสอบ', icon: 'chart', children: [
+        { href: 'reports/', label: 'รายงานและวิเคราะห์ผล' },
+        { href: 'admin/incidents.html', label: 'เหตุการณ์ / Incident' },
+        { href: 'admin/staff.html', label: 'เจ้าหน้าที่และ Audit' },
+      ] },
+      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users' });
+    return items;
+  }
+  if (has('exam_author')) items.push({ href: 'author/', label: 'รายวิชาของฉัน', icon: 'book', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] });
+  if (has('proctor')) items.push({ href: 'proctor/', label: 'ติดตามการสอบวันนี้', icon: 'eye', also: ['proctor/monitor.html'] });
+  if (has('exam_author') || has('proctor')) items.push({ href: 'reports/', label: 'รายงาน', icon: 'chart' });
+  if (has('student')) items.push({ href: 'student/#exams', label: 'ข้อสอบ', icon: 'clipboard' }, { href: 'student/#results', label: 'ผลคะแนนสอบ', icon: 'award' });
+  return items;
+}
+const normPath = (p) => p.replace(/\/index\.html$/, '/');
+// Marks `current` on the role menu from the page URL (exact page first, then sub-pages listed in `also`).
+function markCurrent(items, base) {
+  const here = normPath(location.pathname), hash = location.hash || '';
+  const abs = (h) => new URL(base + h, location.href);
+  const flat = items.flatMap((i) => i.children || [i]);
+  const exact = flat.filter((i) => { const u = abs(i.href); return normPath(u.pathname) === here && (!u.hash || u.hash === (hash || '#exams')); });
+  const hit = exact[0] || flat.find((i) => (i.also || []).some((a) => normPath(abs(a).pathname) === here));
+  for (const i of flat) i.current = i === hit;
+  for (const i of flat) i.href = base + i.href;
+  return items;
+}
+// Page-specific entries (tabs such as CLO / คลังข้อสอบ) that the role menu does not already cover.
+function pageItems(nav, mainItems) {
+  const covered = new Set(mainItems.flatMap((i) => i.children || [i]).map((i) => new URL(i.href, location.href).href));
+  return nav.flatMap((n) => n.children || [n]).filter((n) => !/^←/.test(String(n.label)) && n.href !== '#'
+    && !(n.href && n.href !== '#' && covered.has(new URL(n.href, location.href).href)));
+}
+
+// "Do you want to sign out?" — signs out only after the user confirms.
+let signOutBusy = false;
+async function confirmSignOut(onSignOut) {
+  if (signOutBusy || document.querySelector('dialog[open]')) return;
+  const form = await openDialog('ท่านต้องการออกจากระบบหรือไม่?',
+    el('p', { class: 'muted', style: 'margin:0' }, 'ระบบจะสิ้นสุดการใช้งาน NOES บนเบราว์เซอร์นี้ และกลับไปที่หน้าเข้าสู่ระบบ การเข้าใช้งานครั้งถัดไปต้องยืนยันตัวตนด้วยบัญชี Google ของวิทยาลัยอีกครั้ง'),
+    'ยืนยันออกจากระบบ', 'btn-danger', { cancelLabel: 'ยกเลิก' });
+  if (!form) return;
+  signOutBusy = true;
+  const btn = document.querySelector('.topbar-user .btn');
+  if (btn) { btn.disabled = true; btn.lastChild.textContent = 'กำลังออกจากระบบ…'; }
+  await onSignOut();
+}
+// Back/forward cache could show a signed-out page from memory: reload so the page guard checks the login again.
+window.addEventListener('pageshow', (e) => { if (e.persisted && document.querySelector('.topbar')) location.reload(); });
+
 // Builds the common page frame and returns the <main> element to fill.
 // nav items: { href, label, current, icon? } or a group { label, icon?, id?, children: [items] }
 export function renderShell({ identity, nav = [], onSignOut }) {
@@ -156,6 +218,8 @@ export function renderShell({ identity, nav = [], onSignOut }) {
   const roles = (identity.roles || []).map((r) => ROLE_LABELS[r] || r).join(' · ');
   const who = identity.profile.full_name || identity.profile.email;
   const groups = store.get(GROUP_KEY, {});
+  const mainItems = markCurrent(roleMenu(identity.roles || []), assetBase());
+  const local = pageItems(nav, mainItems);
 
   const toggle = el('button', { class: 'nav-toggle', type: 'button', 'aria-controls': 'sidenav', 'aria-label': 'เปิด/ปิดเมนู',
     title: 'เปิด/ปิดเมนู', onclick: () => (desktopMQ.matches ? setCollapsed(!html.classList.contains('nav-collapsed')) : setDrawer(!html.classList.contains('nav-open'))) },
@@ -167,7 +231,7 @@ export function renderShell({ identity, nav = [], onSignOut }) {
   const topbar = el('header', { class: 'topbar' }, toggle, brand(),
     el('div', { class: 'topbar-user' },
       el('span', { class: 'chip', title: `${roles} · ${who}` }, `${roles} · ${who}`),
-      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: onSignOut, title: 'ออกจากระบบ' }, icon('logout', 18), el('span', { class: 'hide-xs' }, 'ออกจากระบบ'))));
+      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => confirmSignOut(onSignOut), title: 'ออกจากระบบ' }, icon('logout', 18), el('span', { class: 'hide-xs' }, 'ออกจากระบบ'))));
 
   const link = (n, child = false) => {
     const label = String(n.label).replace(/^←\s*/, '');
@@ -196,7 +260,9 @@ export function renderShell({ identity, nav = [], onSignOut }) {
     el('div', { class: 'drawer-head' }, brand(),
       el('button', { class: 'nav-close', type: 'button', 'aria-label': 'ปิดเมนู', onclick: () => { setDrawer(false); toggle.focus(); } }, icon('close', 22))),
     el('div', { class: 'drawer-user' }, el('b', {}, who), el('span', { class: 'small muted' }, roles)),
-    el('div', { class: 'nav-list' }, nav.map((n, i) => (n.children ? group(n, i) : link(n)))));
+    el('div', { class: 'nav-list' }, mainItems.map((n, i) => (n.children ? group(n, i) : link(n)))),
+    local.length ? el('div', { class: 'nav-local' }, el('div', { class: 'nav-heading' }, el('span', { class: 'nav-label' }, 'ในหน้านี้')),
+      el('div', { class: 'nav-list' }, local.map((n) => link(n)))) : null);
   const backdrop = el('div', { class: 'nav-backdrop', 'aria-hidden': 'true', onclick: () => setDrawer(false) });
   const main = el('main', { class: 'content', id: 'main' });
   root.append(topbar, el('div', { class: 'shell' }, sidenav, backdrop, main));
