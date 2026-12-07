@@ -1,6 +1,6 @@
 // CSV import helpers for user lists (pure functions; unit-tested with Node).
 
-export const USER_CSV_HEADERS = ['email', 'full_name', 'roles', 'student_code', 'program_code', 'class_group', 'cohort', 'status'];
+export const USER_CSV_HEADERS = ['email', 'full_name', 'roles', 'student_code', 'program_code', 'year_level', 'class_group', 'cohort', 'status'];
 
 // RFC 4180-style parser: quotes, escaped quotes, commas/newlines inside quotes, CRLF, UTF-8 BOM.
 export function parseCSV(text) {
@@ -41,7 +41,7 @@ export function toUserRecords(rows) {
     o.email = (o.email || '').toLowerCase();
     o.roles = (o.roles || '').split(/[|;]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
     if (!o.status) delete o.status;
-    for (const k of ['full_name', 'student_code', 'program_code', 'class_group', 'cohort']) if (!o[k]) delete o[k];
+    for (const k of ['full_name', 'student_code', 'program_code', 'year_level', 'class_group', 'cohort']) if (!o[k]) delete o[k];
     return o;
   });
   return { records, errors: [] };
@@ -50,8 +50,8 @@ export function toUserRecords(rows) {
 export function userCsvTemplate() {
   return '﻿' + [
     USER_CSV_HEADERS.join(','),
-    'student01@bcn.ac.th,นางสาวตัวอย่าง ใจดี,student,6701001,BNS,1A,2567,active',
-    'teacher01@bcn.ac.th,อาจารย์ตัวอย่าง,proctor|exam_author,,,,,active',
+    'student01@bcn.ac.th,นางสาวตัวอย่าง ใจดี,student,6701001,BNS,1,A,2567,active',
+    'teacher01@bcn.ac.th,อาจารย์ตัวอย่าง,proctor|exam_author,,,,,,active',
   ].join('\r\n');
 }
 

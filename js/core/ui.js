@@ -157,7 +157,7 @@ export function roleMenu(roles) {
       { id: 'exam', label: 'การสอบ', icon: 'clipboard', children: [
         { href: 'admin/exams.html', label: 'การสอบทั้งหมด', also: ['admin/exam.html'] },
         { href: 'proctor/', label: 'ติดตามการสอบวันนี้', also: ['proctor/monitor.html'] },
-        { href: 'author/', label: 'รายวิชาและข้อสอบ', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] },
+        { href: 'author/', label: 'จัดการรายวิชาและข้อสอบ', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] },
       ] },
       { id: 'report', label: 'รายงานและตรวจสอบ', icon: 'chart', children: [
         { href: 'reports/', label: 'รายงานและวิเคราะห์ผล' },

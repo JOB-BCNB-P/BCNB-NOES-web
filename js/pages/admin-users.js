@@ -11,7 +11,8 @@ const main = renderShell({ identity: me, onSignOut: () => signOut(), nav: adminN
 
 const PAGE = 50;
 let users = [];
-const state = { q: '', role: '', status: '', page: 0 };
+const state = { q: '', role: '', status: '', year: '', room: '', page: 0 };
+const groupText = (u) => [u.year_level ? `ปี ${u.year_level}` : null, u.class_group ? (u.year_level ? `ห้อง ${u.class_group}` : u.class_group) : null].filter(Boolean).join(' ') || '—';
 
 const STATUS_BADGE = { active: 'badge-ok', pending: 'badge-warn', suspended: 'badge-bad' };
 
@@ -28,7 +29,9 @@ function filtered() {
   return users.filter((u) =>
     (!q || [u.email, u.full_name, u.student_code].some((v) => (v || '').toLowerCase().includes(q))) &&
     (!state.role || (u.roles || []).includes(state.role)) &&
-    (!state.status || u.status === state.status));
+    (!state.status || u.status === state.status) &&
+    (!state.year || String(u.year_level || '') === state.year) &&
+    (!state.room || (u.class_group || '').toUpperCase() === state.room));
 }
 
 function draw() {
@@ -40,14 +43,22 @@ function draw() {
   const statusSel = el('select', { class: 'input', 'aria-label': 'กรองตามสถานะ' },
     el('option', { value: '' }, 'ทุกสถานะ'), Object.entries(STATUS_LABELS).map(([k, v]) => el('option', { value: k, selected: state.status === k }, v)));
   statusSel.addEventListener('change', () => { state.status = statusSel.value; state.page = 0; drawTable(); });
+  const yearSel = el('select', { class: 'input', 'aria-label': 'กรองตามชั้นปี' }, el('option', { value: '' }, 'ทุกชั้นปี'),
+    [1, 2, 3, 4, 5, 6].map((y) => el('option', { value: String(y), selected: state.year === String(y) }, `ชั้นปีที่ ${y}`)));
+  yearSel.addEventListener('change', () => { state.year = yearSel.value; state.page = 0; drawTable(); });
+  const rooms = [...new Set(users.map((u) => (u.class_group || '').toUpperCase()).filter(Boolean))].sort();
+  const roomSel = el('select', { class: 'input', 'aria-label': 'กรองตามห้อง' }, el('option', { value: '' }, 'ทุกห้อง'),
+    rooms.map((r) => el('option', { value: r, selected: state.room === r }, `ห้อง ${r}`)));
+  roomSel.addEventListener('change', () => { state.room = roomSel.value; state.page = 0; drawTable(); });
 
   clear(main).append(
     el('div', { class: 'toolbar', style: 'justify-content:space-between' }, el('h1', {}, 'จัดการผู้ใช้งาน'),
       el('div', { class: 'toolbar' },
+        el('button', { class: 'btn btn-ghost', type: 'button', onclick: promoteYear }, 'เลื่อนชั้นปี'),
         el('button', { class: 'btn btn-ghost', type: 'button', onclick: openImport }, 'นำเข้าจากไฟล์ CSV'),
         el('button', { class: 'btn btn-primary', type: 'button', onclick: () => openUser(null) }, '+ เพิ่มผู้ใช้งาน'))),
     el('p', { class: 'muted small', style: 'margin:0' }, 'ผู้ใช้ต้องได้รับการลงทะเบียนที่นี่ก่อนจึงเข้าสู่ระบบได้ · ระบบผูกบัญชี Google ให้อัตโนมัติเมื่อผู้ใช้เข้าสู่ระบบครั้งแรกด้วยอีเมลเดียวกัน'),
-    el('div', { class: 'toolbar' }, search, roleSel, statusSel),
+    el('div', { class: 'toolbar' }, search, roleSel, statusSel, yearSel, roomSel),
     el('div', { id: 'table-host' }));
   drawTable();
 }
@@ -61,7 +72,7 @@ function drawTable() {
   const tbody = el('tbody', {}, slice.map(row));
   clear(host).append(
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
-      el('thead', {}, el('tr', {}, ['อีเมล', 'ชื่อ-สกุล', 'บทบาท', 'รหัสนักศึกษา', 'สถานะ', 'เข้าใช้ล่าสุด', 'Session', 'การจัดการ'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['อีเมล', 'ชื่อ-สกุล', 'บทบาท', 'รหัสนักศึกษา', 'ชั้นปี / ห้อง', 'สถานะ', 'เข้าใช้ล่าสุด', 'Session', 'การจัดการ'].map((h) => el('th', {}, h)))),
       tbody)),
     el('div', { class: 'toolbar', style: 'justify-content:space-between;margin-top:10px' },
       el('span', { class: 'muted small' }, `ทั้งหมด ${list.length} คน`),
@@ -78,6 +89,7 @@ function row(u) {
     el('td', {}, u.full_name || '—'),
     el('td', {}, (u.roles || []).map((r) => el('span', { class: 'badge badge-info', style: 'margin:0 4px 4px 0' }, ROLE_LABELS[r] || r))),
     el('td', { class: 'num' }, u.student_code || '—'),
+    el('td', { class: 'small', style: 'white-space:nowrap' }, (u.roles || []).includes('student') ? groupText(u) : '—'),
     el('td', {}, el('span', { class: `badge ${STATUS_BADGE[u.status]}` }, STATUS_LABELS[u.status])),
     el('td', { class: 'num small' }, fmtDateTime(u.last_seen_at)),
     el('td', { class: 'num' }, String(u.active_sessions ?? 0)),
@@ -123,12 +135,14 @@ async function openUser(u) {
   });
   const code = el('input', { class: 'input', value: u?.student_code || '', maxlength: 30 });
   const program = el('input', { class: 'input', value: u?.program_code || '', maxlength: 30 });
-  const group = el('input', { class: 'input', value: u?.class_group || '', maxlength: 30 });
+  const group = el('input', { class: 'input', value: u?.class_group || '', maxlength: 30, placeholder: 'เช่น A หรือ B' });
+  const year = el('select', { class: 'input' }, el('option', { value: '' }, '— ไม่ระบุ —'),
+    [1, 2, 3, 4, 5, 6].map((y) => el('option', { value: String(y), selected: u?.year_level === y }, `ชั้นปีที่ ${y}`)));
   const cohort = el('input', { class: 'input', value: u?.cohort || '', maxlength: 10 });
   const studentBox = el('fieldset', {}, el('legend', {}, 'ข้อมูลนักศึกษา'),
     el('div', { class: 'form-grid' },
       el('label', { class: 'field' }, 'รหัสนักศึกษา *', code), el('label', { class: 'field' }, 'รหัสหลักสูตร', program),
-      el('label', { class: 'field' }, 'กลุ่มเรียน', group), el('label', { class: 'field' }, 'รุ่น/ปีที่เข้า', cohort)));
+      el('label', { class: 'field' }, 'ชั้นปี', year), el('label', { class: 'field' }, 'ห้อง', group), el('label', { class: 'field' }, 'รุ่น (ปีที่เข้าศึกษา)', cohort)));
   const syncStudent = () => studentBox.classList.toggle('hidden', !roleBoxes.find((r) => r.k === 'student').cb.checked);
   roleBoxes.forEach((r) => r.cb.addEventListener('change', syncStudent));
   syncStudent();
@@ -147,7 +161,7 @@ async function openUser(u) {
   try {
     await rpc('admin_save_user', { p: {
       email: email.value.trim().toLowerCase(), full_name: name.value.trim(), roles, status: status.value,
-      student_code: code.value.trim(), program_code: program.value.trim(), class_group: group.value.trim(),
+      student_code: code.value.trim(), program_code: program.value.trim(), class_group: group.value.trim().toUpperCase(), year_level: year.value || null,
       cohort: cohort.value.trim(), reason: reason.value.trim(),
     } });
     toast('บันทึกแล้ว', 'ok');
@@ -155,6 +169,33 @@ async function openUser(u) {
   } catch (e) {
     toast(e.message, 'error', 7000);
   }
+}
+
+// Move a cohort up one year when THAT group starts its new academic year (each year group has its own term dates).
+async function promoteYear() {
+  const cohorts = [...new Set(users.map((u) => u.cohort).filter(Boolean))].sort();
+  const cohort = el('select', { class: 'input' }, el('option', { value: '' }, 'ทุกรุ่น'), cohorts.map((c) => el('option', { value: c }, `รุ่น ${c}`)));
+  const from = el('select', { class: 'input' }, [1, 2, 3, 4, 5].map((y) => el('option', { value: String(y) }, `ชั้นปีที่ ${y}`)));
+  const to = el('select', { class: 'input' }, [2, 3, 4, 5, 6].map((y) => el('option', { value: String(y) }, `ชั้นปีที่ ${y}`)));
+  const count = el('div', { class: 'alert alert-info' });
+  const recount = () => {
+    const n = users.filter((u) => u.year_level === Number(from.value) && (!cohort.value || u.cohort === cohort.value) && u.status !== 'suspended').length;
+    count.textContent = `จะเลื่อนนักศึกษา ${n} คน จากชั้นปีที่ ${from.value} เป็นชั้นปีที่ ${to.value}`;
+  };
+  from.addEventListener('change', () => { to.value = String(Math.min(6, Number(from.value) + 1)); recount(); });
+  [to, cohort].forEach((x) => x.addEventListener('change', recount));
+  recount();
+  const reason = el('input', { class: 'input', required: true, minlength: 3, maxlength: 300, placeholder: 'เช่น เปิดภาคเรียนปีการศึกษาใหม่ของรุ่น 2568' });
+  const form = await dialog('เลื่อนชั้นปี', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('p', { class: 'small muted', style: 'margin:0' }, 'แต่ละชั้นปีเปิด–ปิดภาคเรียนไม่ตรงกัน จึงเลื่อนทีละรุ่นเมื่อรุ่นนั้นเริ่มปีการศึกษาใหม่ ห้อง (A/B) ไม่เปลี่ยน'),
+    el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รุ่น', cohort), el('label', { class: 'field' }, 'จาก', from), el('label', { class: 'field' }, 'เป็น', to)),
+    count, el('label', { class: 'field' }, 'เหตุผล (จำเป็น)', reason)), 'เลื่อนชั้นปี');
+  if (!form) return;
+  try {
+    const n = await rpc('admin_promote_year_level', { p_cohort: cohort.value || null, p_from: Number(from.value), p_to: Number(to.value), p_reason: reason.value.trim() });
+    toast(`เลื่อนชั้นปีแล้ว ${n} คน`, 'ok');
+    await load();
+  } catch (e) { toast(e.message, 'error', 7000); }
 }
 
 async function setStatus(u, status) {
@@ -198,7 +239,7 @@ async function openImport() {
     } catch (e) { preview.append(el('div', { class: 'alert alert-error' }, e.message)); }
   });
   const body = el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
-    el('p', { class: 'small', style: 'margin:0' }, 'คอลัมน์: email, full_name, roles, student_code, program_code, class_group, cohort, status · หลายบทบาทคั่นด้วย | เช่น proctor|exam_author · ', el('a', { href: tpl, download: 'noes-users-template.csv' }, 'ดาวน์โหลดไฟล์ตัวอย่าง')),
+    el('p', { class: 'small', style: 'margin:0' }, 'คอลัมน์: email, full_name, roles, student_code, program_code, year_level (ชั้นปี 1–6), class_group (ห้อง A/B), cohort (รุ่น), status · หลายบทบาทคั่นด้วย | เช่น proctor|exam_author · ', el('a', { href: tpl, download: 'noes-users-template.csv' }, 'ดาวน์โหลดไฟล์ตัวอย่าง')),
     el('label', { class: 'field' }, 'เลือกไฟล์ CSV (UTF-8)', file), preview);
   const form = await dialog('นำเข้าผู้ใช้งานจากไฟล์ CSV', body, 'นำเข้ารายการที่ถูกต้อง');
   URL.revokeObjectURL(tpl);

@@ -105,7 +105,7 @@ async function deleteRound(s) {
 // ---------------- examinees ----------------
 async function examineesCard() {
   const { data } = await supabase.from('exam_sessions')
-    .select('id, set_no, status, schedule_id, students(student_code, class_group, profiles(full_name, email))').eq('exam_id', examId).order('created_at');
+    .select('id, set_no, status, schedule_id, students(student_code, class_group, year_level, profiles(full_name, email))').eq('exam_id', examId).order('created_at');
   const rows = data || [];
   const roomOf = (sid) => schedules.find((s) => s.id === sid)?.room || '—';
   const editable = ['draft', 'scheduled'].includes(exam.status);
@@ -113,10 +113,10 @@ async function examineesCard() {
     el('div', { class: 'toolbar', style: 'justify-content:space-between' }, el('h2', {}, `ผู้มีสิทธิ์สอบ (${rows.length} คน)`),
       editable && schedules.length ? el('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: register }, '+ ลงทะเบียนผู้สอบ') : null),
     rows.length ? el('div', { class: 'table-wrap', style: 'max-height:420px;overflow:auto' }, el('table', { class: 'data' },
-      el('thead', {}, el('tr', {}, ['รหัส', 'ชื่อ-สกุล', 'กลุ่ม', 'ห้อง', 'ชุด', 'สถานะ', ''].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['รหัส', 'ชื่อ-สกุล', 'ชั้นปี / ห้องเรียน', 'ห้องสอบ', 'ชุด', 'สถานะ', ''].map((h) => el('th', {}, h)))),
       el('tbody', {}, rows.map((r) => el('tr', {},
         el('td', { class: 'num' }, r.students?.student_code), el('td', {}, r.students?.profiles?.full_name || r.students?.profiles?.email),
-        el('td', {}, r.students?.class_group || '—'), el('td', {}, roomOf(r.schedule_id)), el('td', { class: 'num' }, String(r.set_no ?? '—')),
+        el('td', {}, [r.students?.year_level ? `ปี ${r.students.year_level}` : null, r.students?.class_group].filter(Boolean).join(' ห้อง ') || '—'), el('td', {}, roomOf(r.schedule_id)), el('td', { class: 'num' }, String(r.set_no ?? '—')),
         el('td', { class: 'small' }, r.status),
         el('td', {}, r.status === 'not_started' && editable ? el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
           const reason = await askReason(`ยกเลิกการลงทะเบียน ${r.students?.student_code}`, 'ยกเลิกการลงทะเบียน', 'btn-danger');
@@ -128,11 +128,12 @@ async function examineesCard() {
 
 async function register() {
   const round = el('select', { class: 'input', required: true }, schedules.map((s) => el('option', { value: s.id }, `${s.room || '—'} · ${fmtDateTime(s.starts_at)} · ว่าง ${s.capacity - s.registered}`)));
-  const mode = el('select', { class: 'input' }, el('option', { value: 'codes' }, 'ระบุรหัสนักศึกษา'), el('option', { value: 'group' }, 'ทั้งกลุ่มเรียน'));
+  const mode = el('select', { class: 'input' }, el('option', { value: 'codes' }, 'ระบุรหัสนักศึกษา'), el('option', { value: 'group' }, 'ตามชั้นปี / ห้อง'));
+  const year = el('select', { class: 'input' }, el('option', { value: '' }, 'ทุกชั้นปี'), [1, 2, 3, 4, 5, 6].map((y) => el('option', { value: String(y) }, `ชั้นปีที่ ${y}`)));
   const codes = el('textarea', { class: 'input', rows: 6, placeholder: 'หนึ่งรหัสต่อบรรทัด หรือคั่นด้วยจุลภาค' });
-  const group = el('input', { class: 'input', placeholder: 'เช่น 1A' });
+  const group = el('input', { class: 'input', placeholder: 'เช่น A (เว้นว่าง = ทุกห้อง)' });
   const codesBox = el('label', { class: 'field' }, 'รหัสนักศึกษา', codes);
-  const groupBox = el('label', { class: 'field hidden' }, 'กลุ่มเรียน', group);
+  const groupBox = el('div', { class: 'form-grid hidden' }, el('label', { class: 'field' }, 'ชั้นปี', year), el('label', { class: 'field' }, 'ห้อง', group));
   mode.addEventListener('change', () => { codesBox.classList.toggle('hidden', mode.value !== 'codes'); groupBox.classList.toggle('hidden', mode.value !== 'group'); });
   const form = await openDialog('ลงทะเบียนผู้สอบ', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
     el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รอบสอบ', round), el('label', { class: 'field' }, 'วิธีเลือก', mode)), codesBox, groupBox,
@@ -140,7 +141,7 @@ async function register() {
   if (!form) return;
   try {
     const res = mode.value === 'group'
-      ? await rpc('admin_register_class_group', { p_exam_id: examId, p_schedule_id: round.value, p_class_group: group.value.trim() })
+      ? await rpc('admin_register_group', { p_exam_id: examId, p_schedule_id: round.value, p_year_level: year.value ? Number(year.value) : null, p_class_group: group.value.trim() })
       : await rpc('admin_register_examinees', { p_exam_id: examId, p_schedule_id: round.value, p_student_codes: codes.value.split(/[\s,;]+/).filter(Boolean) });
     const ok = res.filter((r) => r.ok).length;
     toast(`ลงทะเบียนสำเร็จ ${ok} คน · ไม่สำเร็จ ${res.length - ok} คน`, ok === res.length ? 'ok' : 'error', 8000);

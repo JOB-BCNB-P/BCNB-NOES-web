@@ -5,7 +5,7 @@ export function adminNav(current) {
     { id: 'exam', label: 'การสอบ', icon: 'clipboard', children: [
       { href: 'exams.html', label: 'การสอบทั้งหมด', current: current === 'exams' },
       { href: '../proctor/', label: 'ติดตามการสอบวันนี้' },
-      { href: '../author/', label: 'รายวิชาและข้อสอบ' },
+      { href: '../author/', label: 'จัดการรายวิชาและข้อสอบ' },
     ] },
     { id: 'report', label: 'รายงานและตรวจสอบ', icon: 'chart', children: [
       { href: '../reports/', label: 'รายงานและวิเคราะห์ผล' },
