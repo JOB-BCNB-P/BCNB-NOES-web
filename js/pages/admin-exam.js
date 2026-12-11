@@ -1,6 +1,6 @@
 // Admin: one exam — status workflow, readiness, rounds (capacity), examinees, proctor assignments.
 import { requireAccess, signOut } from '../core/auth.js';
-import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
+import { supabase, rpc, cleanMessage, writeResult } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, openDialog, askReason, queryParam, examStatusBadge, fmtDateTime,
   toLocalInput, fromLocalInput } from '../core/ui.js';
 import { adminNav } from './admin-nav.js';
@@ -91,7 +91,7 @@ async function editRound(s) {
   if (!form) return;
   const row = { exam_id: examId, room: room.value.trim() || null, class_group: group.value.trim() || null, starts_at: fromLocalInput(start.value),
     ends_at: fromLocalInput(end.value), access_opens_at: fromLocalInput(opens.value), capacity: Number(cap.value) };
-  const { error } = s ? await supabase.from('examination_schedules').update(row).eq('id', s.id) : await supabase.from('examination_schedules').insert(row);
+  const { error } = s ? writeResult(await supabase.from('examination_schedules').update(row).eq('id', s.id).select('id')) : await supabase.from('examination_schedules').insert(row);
   if (error) toast(cleanMessage(error.message), 'error', 10000); else { toast('บันทึกรอบสอบแล้ว', 'ok'); draw(); }
 }
 

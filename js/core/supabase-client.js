@@ -1,6 +1,7 @@
 // Single shared Supabase client (PKCE OAuth flow, persisted session, auto refresh).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { CONFIG } from '../config.js';
+import { friendlyError } from './errors.js';
 
 if (CONFIG.SUPABASE_URL.includes('YOUR-PROJECT-REF')) {
   console.warn('NOES: set SUPABASE_URL and SUPABASE_ANON_KEY in js/config.js');
@@ -28,11 +29,12 @@ export async function rpc(name, args = {}) {
   return data;
 }
 
-export function cleanMessage(msg = '') {
-  const m = String(msg).replace(/^NOES:\s*/, '');
-  if (/permission denied|row-level security/i.test(m)) return 'ท่านไม่มีสิทธิ์ดำเนินการนี้';
-  if (/Could not find the function|schema cache/i.test(m))
-    return 'ฐานข้อมูลยังไม่ได้ติดตั้งส่วนนี้ (ยังไม่ได้รัน migration ใน Supabase) — แจ้งผู้ดูแลระบบให้รันไฟล์ migration ล่าสุด';
-  if (/Failed to fetch|NetworkError/i.test(m)) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต';
-  return m;
+export function cleanMessage(msg = '') { return friendlyError(msg); }
+
+// An UPDATE that row-level security filters out returns no error and changes nothing. Call .select('id') on the
+// update and pass the result here: zero rows becomes a clear "no permission" error instead of a false "saved".
+export function writeResult({ data, error }) {
+  if (error) return { data: null, error };
+  if (Array.isArray(data) && data.length === 0) return { data, error: { message: 'NOES: permission denied (row not visible)', code: '42501' } };
+  return { data, error: null };
 }

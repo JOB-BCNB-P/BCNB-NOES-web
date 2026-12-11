@@ -1,6 +1,6 @@
 // Author: exam builder — settings, pass criteria (exam + per CLO), blueprint, set generation, preview, readiness.
 import { requireAccess, signOut } from '../core/auth.js';
-import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
+import { supabase, rpc, cleanMessage, writeResult } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, queryParam, examStatusBadge, QUESTION_TYPES } from '../core/ui.js';
 import { confirmDelete } from '../core/author-actions.js';
 
@@ -62,7 +62,7 @@ function settingsCard() {
       score_visibility: f.score_visibility.value, key_visibility: f.key_visibility.value, instructions: f.instructions.value, allow_backtrack: checks.allow_backtrack.checked };
     if (!locked()) Object.assign(row, { questions_per_set: +f.questions_per_set.value, sets_count: +f.sets_count.value,
       shuffle_questions: checks.shuffle_questions.checked, shuffle_options: checks.shuffle_options.checked });
-    const { error } = await supabase.from('examinations').update(row).eq('id', examId);
+    const { error } = writeResult(await supabase.from('examinations').update(row).eq('id', examId).select('id'));
     if (error) toast(cleanMessage(error.message), 'error'); else { toast('บันทึกการตั้งค่าแล้ว', 'ok'); draw(); }
   };
   return el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, el('h2', {}, '1. ตั้งค่าข้อสอบ'),
@@ -87,7 +87,7 @@ function criteriaCard() {
       const v = input.value.trim();
       let r = { error: null };
       if (!v && cur) r = await supabase.from('exam_clo_criteria').delete().eq('id', cur.id);
-      else if (v && cur) r = await supabase.from('exam_clo_criteria').update({ pass_percent: +v }).eq('id', cur.id);
+      else if (v && cur) r = writeResult(await supabase.from('exam_clo_criteria').update({ pass_percent: +v }).eq('id', cur.id).select('id'));
       else if (v) r = await supabase.from('exam_clo_criteria').insert({ exam_id: examId, clo_id: c.id, pass_percent: +v });
       if (r.error) return toast(cleanMessage(r.error.message), 'error');
     }
@@ -140,7 +140,7 @@ function blueprintCard() {
   };
   const save = async () => {
     const clean = rules.filter((r) => r.count > 0).map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '')));
-    const { error } = await supabase.from('examinations').update({ blueprint: clean }).eq('id', examId);
+    const { error } = writeResult(await supabase.from('examinations').update({ blueprint: clean }).eq('id', examId).select('id'));
     if (error) toast(cleanMessage(error.message), 'error'); else { toast('บันทึก Blueprint แล้ว', 'ok'); draw(); }
   };
   const generate = async () => {

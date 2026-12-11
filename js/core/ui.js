@@ -1,3 +1,4 @@
+import { friendlyError } from './errors.js';
 // Safe DOM helpers: every piece of text goes in through textContent, never innerHTML.
 
 // node.append() that skips null/undefined/false (native append would insert the text "null")
@@ -65,6 +66,7 @@ export function clear(node) {
 
 let toastHost;
 export function toast(message, kind = 'info', ms = 4000) {
+  if (kind === 'error') { message = friendlyError(message); ms = Math.max(ms, 6000); }  // never show raw database text
   if (!toastHost) {
     toastHost = el('div', { class: 'toast-host', role: 'status', 'aria-live': 'polite' });
     document.body.append(toastHost);

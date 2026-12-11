@@ -1,6 +1,6 @@
 // Author: one subject — CLOs, question bank (editor + CSV import), exams. Admin also manages co-authors here.
 import { requireAccess, signOut } from '../core/auth.js';
-import { supabase, rpc, cleanMessage } from '../core/supabase-client.js';
+import { supabase, rpc, cleanMessage, writeResult } from '../core/supabase-client.js';
 import { el, clear, renderShell, loading, toast, openDialog, queryParam, examStatusBadge, QUESTION_TYPES } from '../core/ui.js';
 import { confirmDelete, editSubject } from '../core/author-actions.js';
 import { parseCSV, toQuestionRecords, questionCsvTemplate } from '../core/csv.js';
@@ -71,16 +71,23 @@ function showClos() {
 }
 
 async function editClo(c) {
-  const code = el('input', { class: 'input', required: true, pattern: '[A-Za-z0-9._-]{1,20}', value: c?.code || `CLO${clos.length + 1}` });
+  // NB: '-' must be escaped — browsers compile `pattern` with the `v` flag and silently ignore an invalid pattern
+  const code = el('input', { class: 'input', required: true, maxlength: 20, pattern: '[A-Za-z0-9._\\-]{1,20}', value: c?.code || `CLO${clos.length + 1}`,
+    title: 'ภาษาอังกฤษ ตัวเลข และ . _ - ไม่เว้นวรรค เช่น CLO1', placeholder: 'เช่น CLO1', autocapitalize: 'characters', spellcheck: false });
+  // tidy what people usually type: spaces, Thai digits, lower case ("clo ๑" → "CLO1")
+  code.addEventListener('input', () => {
+    const v = code.value.replace(/\s+/g, '').replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))).toUpperCase();
+    if (v !== code.value) code.value = v;
+  });
   const desc = el('textarea', { class: 'input', required: true, rows: 3, maxlength: 1000 }, c?.description || '');
   const order = el('input', { class: 'input', type: 'number', min: 0, max: 99, value: c?.sort_order ?? clos.length + 1 });
   const active = el('input', { type: 'checkbox', checked: c ? c.active : true });
   const form = await openDialog(c ? 'แก้ไข CLO' : 'เพิ่ม CLO', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
-    el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รหัส CLO', code), el('label', { class: 'field' }, 'ลำดับ', order)),
+    el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รหัส CLO', code, el('span', { class: 'small muted' }, 'ภาษาอังกฤษ/ตัวเลข ไม่เว้นวรรค เช่น CLO1, CLO2')), el('label', { class: 'field' }, 'ลำดับ', order)),
     el('label', { class: 'field' }, 'คำอธิบาย', desc), el('label', { class: 'check' }, active, 'ใช้งาน')));
   if (!form) return;
   const row = { subject_id: subjectId, code: code.value.trim(), description: desc.value.trim(), sort_order: Number(order.value), active: active.checked };
-  const { error } = c ? await supabase.from('course_learning_outcomes').update(row).eq('id', c.id)
+  const { error } = c ? writeResult(await supabase.from('course_learning_outcomes').update(row).eq('id', c.id).select('id'))
     : await supabase.from('course_learning_outcomes').insert(row);
   if (error) toast(error.code === '23505' ? 'รหัส CLO ซ้ำ' : cleanMessage(error.message), 'error');
   else { toast('บันทึกแล้ว', 'ok'); route(); }
@@ -174,7 +181,7 @@ async function renameBank(b) {
 }
 
 async function toggleActive(x) {
-  const { error } = await supabase.from('questions').update({ active: !x.active }).eq('id', x.id);
+  const { error } = writeResult(await supabase.from('questions').update({ active: !x.active }).eq('id', x.id).select('id'));
   if (error) return toast(cleanMessage(error.message), 'error');
   await loadQuestions(); showBank();
 }
