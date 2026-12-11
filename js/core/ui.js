@@ -1,4 +1,5 @@
 import { friendlyError } from './errors.js';
+import { renderPageSteps } from './page-steps.js';
 // Safe DOM helpers: every piece of text goes in through textContent, never innerHTML.
 
 // node.append() that skips null/undefined/false (native append would insert the text "null")
@@ -8,6 +9,7 @@ function safeAppend(node) {
   return node;
 }
 
+let currentRoles = null;
 const REDUCED_MOTION = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // Save the drawn top bar + sidebar for the next page of this tab (see js/core/shell-cache.js).
@@ -17,12 +19,15 @@ function saveShell(root) {
     copy.querySelectorAll('dialog, .toast-host').forEach((n) => n.remove());
     const c = copy.querySelector('.content');
     if (c) c.replaceChildren();
+    copy.querySelector('.page-steps-host')?.replaceChildren();
     sessionStorage.setItem('noes-shell', copy.innerHTML);
   } catch { /* storage full or unavailable: pages still work, just without the instant frame */ }
 }
 
 // In-page tab changes (#hash): fade the new content in.
 window.addEventListener('hashchange', () => {
+  const host = document.querySelector('.page-steps-host');
+  if (host && currentRoles) renderPageSteps(host, currentRoles, assetBase());
   const c = document.querySelector('.content');
   if (!c || REDUCED_MOTION()) return;
   c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap');
@@ -185,30 +190,30 @@ function assetBase() {
 // ---------- role-based main menu (the same on every page, so it never "disappears") ----------
 // Paths are relative to the site root; `also` lists sub-pages that belong to the item.
 export function roleMenu(roles) {
+  // menus are listed — and numbered — in the order the work is done
   const has = (r) => roles.includes(r);
   const items = [];
   if (has('admin')) {
     items.push(
       { href: 'admin/', label: 'ภาพรวมระบบ', icon: 'home' },
+      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users', step: 1, also: ['admin/preview.html'] },
       { id: 'exam', label: 'การสอบ', icon: 'clipboard', children: [
-        { href: 'admin/exams.html', label: 'การสอบทั้งหมด', also: ['admin/exam.html'] },
-        { href: 'proctor/', label: 'ติดตามการสอบวันนี้', also: ['proctor/monitor.html'] },
-        { href: 'author/', label: 'จัดการรายวิชาและข้อสอบ', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] },
+        { href: 'author/', label: 'จัดการรายวิชาและข้อสอบ', step: 2, also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] },
+        { href: 'admin/exams.html', label: 'การสอบทั้งหมด', step: 3, also: ['admin/exam.html'] },
+        { href: 'proctor/', label: 'ติดตามการสอบวันนี้', step: 4, also: ['proctor/monitor.html'] },
       ] },
-      { id: 'report', label: 'รายงานและตรวจสอบ', icon: 'chart', children: [
-        { href: 'reports/', label: 'รายงานและวิเคราะห์ผล' },
-        { href: 'admin/incidents.html', label: 'เหตุการณ์ / Incident' },
-        { href: 'admin/staff.html', label: 'เจ้าหน้าที่และ Audit' },
-      ] },
-      { href: 'admin/users.html', label: 'จัดการผู้ใช้งาน', icon: 'users', also: ['admin/preview.html'] },
-      { href: 'guide/', label: 'ขั้นตอนการใช้งาน', icon: 'help' });
+      { id: 'report', label: 'หลังสอบ', icon: 'chart', children: [
+        { href: 'admin/incidents.html', label: 'เหตุการณ์ / Incident', step: 5 },
+        { href: 'reports/', label: 'รายงานและวิเคราะห์ผล', step: 6 },
+        { href: 'admin/staff.html', label: 'เจ้าหน้าที่และ Audit', step: 7 },
+      ] });
     return items;
   }
-  if (has('exam_author')) items.push({ href: 'author/', label: 'รายวิชาของฉัน', icon: 'book', also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] });
-  if (has('proctor')) items.push({ href: 'proctor/', label: 'ติดตามการสอบวันนี้', icon: 'eye', also: ['proctor/monitor.html'] });
-  if (has('exam_author') || has('proctor')) items.push({ href: 'reports/', label: 'รายงาน', icon: 'chart' });
-  if (has('exam_author') || has('proctor')) items.push({ href: 'guide/', label: 'ขั้นตอนการใช้งาน', icon: 'help' });
-  if (has('student')) items.push({ href: 'student/#exams', label: 'ข้อสอบ', icon: 'clipboard' }, { href: 'student/#results', label: 'ผลคะแนนสอบ', icon: 'award' });
+  let n = 0;
+  if (has('exam_author')) items.push({ href: 'author/', label: 'รายวิชาของฉัน', icon: 'book', step: ++n, also: ['author/subject.html', 'author/exam.html', 'author/grading.html'] });
+  if (has('proctor')) items.push({ href: 'proctor/', label: 'ติดตามการสอบวันนี้', icon: 'eye', step: ++n, also: ['proctor/monitor.html'] });
+  if (has('exam_author') || has('proctor')) items.push({ href: 'reports/', label: 'รายงาน', icon: 'chart', step: ++n });
+  if (has('student')) items.push({ href: 'student/#exams', label: 'ข้อสอบ', icon: 'clipboard', step: ++n }, { href: 'student/#results', label: 'ผลคะแนนสอบ', icon: 'award', step: ++n });
   return items;
 }
 const normPath = (p) => p.replace(/\/index\.html$/, '/');
@@ -257,6 +262,7 @@ export function renderShell({ identity, nav = [], onSignOut }) {
   const roles = (identity.roles || []).map((r) => ROLE_LABELS[r] || r).join(' · ');
   const who = identity.profile.full_name || identity.profile.email;
   const groups = store.get(GROUP_KEY, {});
+  currentRoles = identity.roles || [];
   const mainItems = markCurrent(roleMenu(identity.roles || []), assetBase());
   const local = pageItems(nav, mainItems);
   const currentMain = mainItems.flatMap((i) => i.children || [i]).find((i) => i.current);
@@ -279,12 +285,14 @@ export function renderShell({ identity, nav = [], onSignOut }) {
     const label = String(n.label).replace(/^←\s*/, '');
     const a = el('a', { class: child ? 'nav-link nav-sub' : 'nav-link', href: n.href, 'aria-current': n.current ? 'page' : null, title: label,
       onclick: () => { if (!desktopMQ.matches) setDrawer(false); } },
-    child ? null : icon(n.icon || guessIcon(n.label)), el('span', { class: 'nav-label' }, label));
+    child ? null : icon(n.icon || guessIcon(n.label)), n.step ? el('span', { class: 'nav-step', 'aria-label': `ขั้นที่ ${n.step}` }, String(n.step)) : null,
+    el('span', { class: 'nav-label' }, label));
     if (!n.pages?.length) return a;
     // the selected menu's own sections (tabs of this page) appear right under it as a sub-menu
     return [a, el('div', { class: `nav-pages${child ? ' deep' : ''}`, role: 'group', 'aria-label': `เมนูย่อยของ ${label}` },
-      n.pages.map((pg) => el('a', { class: 'nav-link nav-sub nav-page', href: pg.href, 'aria-current': pg.current ? 'page' : null,
-        title: String(pg.label), onclick: () => { if (!desktopMQ.matches) setDrawer(false); } }, el('span', { class: 'nav-label' }, String(pg.label)))))];
+      n.pages.map((pg, i) => el('a', { class: 'nav-link nav-sub nav-page', href: pg.href, 'aria-current': pg.current ? 'page' : null,
+        title: String(pg.label), onclick: () => { if (!desktopMQ.matches) setDrawer(false); } },
+      n.pages.length > 1 ? el('span', { class: 'nav-page-no', 'aria-hidden': 'true' }, String(i + 1)) : null, el('span', { class: 'nav-label' }, String(pg.label)))))];
   };
   const group = (g, i) => {
     const gid = g.id || `g${i}`;
@@ -312,9 +320,12 @@ export function renderShell({ identity, nav = [], onSignOut }) {
       el('div', { class: 'nav-list' }, looseLocal.map((n) => link(n)))) : null);
   const backdrop = el('div', { class: 'nav-backdrop', 'aria-hidden': 'true', onclick: () => setDrawer(false) });
   const main = el('main', { class: 'content', id: 'main' });
+  const stepsHost = el('div', { class: 'page-steps-host', hidden: true });
+  const column = el('div', { class: 'content-col' }, stepsHost, main);
   const wasCached = root.hasAttribute('data-cached-shell');
   root.removeAttribute('data-cached-shell');
-  root.append(topbar, el('div', { class: 'shell' }, sidenav, backdrop, main));
+  root.append(topbar, el('div', { class: 'shell' }, sidenav, backdrop, column));
+  renderPageSteps(stepsHost, identity.roles || [], assetBase());
   if (wasCached) main.classList.add('no-enter');           // the frame was already on screen: only the content fades in
   main.classList.add('entering');                          // first content of the page rises in gently
   setTimeout(() => main.classList.remove('entering'), 1500);

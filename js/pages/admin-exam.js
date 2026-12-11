@@ -111,7 +111,7 @@ async function examineesCard() {
   const editable = ['draft', 'scheduled'].includes(exam.status);
   return el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
     el('div', { class: 'toolbar', style: 'justify-content:space-between' }, el('h2', {}, `ผู้มีสิทธิ์สอบ (${rows.length} คน)`),
-      editable && schedules.length ? el('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: register }, '+ ลงทะเบียนผู้สอบ') : null),
+      editable && schedules.length ? el('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: register }, '+ เลือกนักศึกษา') : null),
     rows.length ? el('div', { class: 'table-wrap', style: 'max-height:420px;overflow:auto' }, el('table', { class: 'data' },
       el('thead', {}, el('tr', {}, ['รหัส', 'ชื่อ-สกุล', 'ชั้นปี / ห้องเรียน', 'ห้องสอบ', 'ชุด', 'สถานะ', ''].map((h) => el('th', {}, h)))),
       el('tbody', {}, rows.map((r) => el('tr', {},
@@ -126,23 +126,84 @@ async function examineesCard() {
       : el('p', { class: 'muted', style: 'margin:0' }, schedules.length ? 'ยังไม่มีผู้ลงทะเบียน' : 'เพิ่มรอบสอบก่อนลงทะเบียนผู้สอบ'));
 }
 
+// Choose examinees: pick year level (and room), then tick names from the list. Pasting codes is still possible.
 async function register() {
+  const [{ data: studs, error }, { data: taken }] = await Promise.all([
+    supabase.from('students').select('student_code, class_group, year_level, cohort, profiles(full_name, email, status)')
+      .eq('active', true).order('year_level', { ascending: true, nullsFirst: false }).order('student_code').limit(5000),
+    supabase.from('exam_sessions').select('students(student_code)').eq('exam_id', examId),
+  ]);
+  if (error) return toast(cleanMessage(error.message), 'error');
+  const already = new Set((taken || []).map((t) => t.students?.student_code));
+  const all = (studs || []).filter((x) => x.profiles?.status !== 'suspended');
+  const years = [...new Set(all.map((x) => x.year_level).filter(Boolean))].sort();
+  const picked = new Set();
+
   const round = el('select', { class: 'input', required: true }, schedules.map((s) => el('option', { value: s.id }, `${s.room || '—'} · ${fmtDateTime(s.starts_at)} · ว่าง ${s.capacity - s.registered}`)));
-  const mode = el('select', { class: 'input' }, el('option', { value: 'codes' }, 'ระบุรหัสนักศึกษา'), el('option', { value: 'group' }, 'ตามชั้นปี / ห้อง'));
-  const year = el('select', { class: 'input' }, el('option', { value: '' }, 'ทุกชั้นปี'), [1, 2, 3, 4, 5, 6].map((y) => el('option', { value: String(y) }, `ชั้นปีที่ ${y}`)));
-  const codes = el('textarea', { class: 'input', rows: 6, placeholder: 'หนึ่งรหัสต่อบรรทัด หรือคั่นด้วยจุลภาค' });
-  const group = el('input', { class: 'input', placeholder: 'เช่น A (เว้นว่าง = ทุกห้อง)' });
-  const codesBox = el('label', { class: 'field' }, 'รหัสนักศึกษา', codes);
-  const groupBox = el('div', { class: 'form-grid hidden' }, el('label', { class: 'field' }, 'ชั้นปี', year), el('label', { class: 'field' }, 'ห้อง', group));
-  mode.addEventListener('change', () => { codesBox.classList.toggle('hidden', mode.value !== 'codes'); groupBox.classList.toggle('hidden', mode.value !== 'group'); });
-  const form = await openDialog('ลงทะเบียนผู้สอบ', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
-    el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รอบสอบ', round), el('label', { class: 'field' }, 'วิธีเลือก', mode)), codesBox, groupBox,
-    el('p', { class: 'muted small', style: 'margin:0' }, 'ระบบแบ่งชุดข้อสอบให้เท่า ๆ กัน และตรวจความจุห้องกับเพดานผู้สอบพร้อมกันก่อนบันทึก')), 'ลงทะเบียน');
+  const year = el('select', { class: 'input' }, el('option', { value: '' }, 'ทุกชั้นปี'),
+    years.map((y) => el('option', { value: String(y) }, `ชั้นปีที่ ${y}`)), el('option', { value: 'none' }, 'ยังไม่ระบุชั้นปี'));
+  if (years.length) year.value = String(years[0]);
+  const room = el('select', { class: 'input' });
+  const search = el('input', { class: 'input', type: 'search', placeholder: 'ค้นหารหัส / ชื่อ' });
+  const allBox = el('input', { type: 'checkbox', 'aria-label': 'เลือกทั้งหมดที่แสดง' });
+  const listHost = el('div', { class: 'pick-list', role: 'group', 'aria-label': 'รายชื่อนักศึกษา' });
+  const count = el('div', { class: 'pick-count' });
+  const codes = el('textarea', { class: 'input', rows: 3, placeholder: 'หนึ่งรหัสต่อบรรทัด หรือคั่นด้วยจุลภาค' });
+
+  const inYear = () => all.filter((x) => !year.value || (year.value === 'none' ? !x.year_level : String(x.year_level) === year.value));
+  const fillRooms = () => {
+    const rooms = [...new Set(inYear().map((x) => (x.class_group || '').toUpperCase()).filter(Boolean))].sort();
+    room.replaceChildren(el('option', { value: '' }, 'ทุกห้อง'), ...rooms.map((r) => el('option', { value: r }, `ห้อง ${r}`)));
+  };
+  const visible = () => {
+    const q = search.value.trim().toLowerCase();
+    return inYear().filter((x) => (!room.value || (x.class_group || '').toUpperCase() === room.value)
+      && (!q || x.student_code.toLowerCase().includes(q) || (x.profiles?.full_name || '').toLowerCase().includes(q)));
+  };
+  const seat = () => { const s = schedules.find((r) => r.id === round.value); return s ? s.capacity - s.registered : 0; };
+  const paintCount = () => {
+    const extra = codes.value.split(/[\s,;]+/).filter(Boolean).length;
+    const n = picked.size + extra;
+    count.textContent = `เลือกแล้ว ${n} คน · ห้องสอบว่าง ${seat()} ที่`;
+    count.classList.toggle('over', n > seat());
+  };
+  const paint = () => {
+    const rows = visible();
+    const free = rows.filter((x) => !already.has(x.student_code));
+    allBox.checked = free.length > 0 && free.every((x) => picked.has(x.student_code));
+    allBox.indeterminate = !allBox.checked && free.some((x) => picked.has(x.student_code));
+    listHost.replaceChildren(...(rows.length ? rows.map((x) => {
+      const done = already.has(x.student_code);
+      const cb = el('input', { type: 'checkbox', checked: done || picked.has(x.student_code), disabled: done });
+      cb.addEventListener('change', () => { cb.checked ? picked.add(x.student_code) : picked.delete(x.student_code); paint(); });
+      return el('label', { class: `pick-row${done ? ' done' : ''}` }, cb,
+        el('span', { class: 'num pick-code' }, x.student_code),
+        el('span', { class: 'pick-name' }, x.profiles?.full_name || x.profiles?.email || '—'),
+        el('span', { class: 'small muted pick-group' }, [x.year_level ? `ปี ${x.year_level}` : null, x.class_group ? `ห้อง ${x.class_group}` : null].filter(Boolean).join(' ') || '—'),
+        done ? el('span', { class: 'badge badge-ok' }, 'ลงทะเบียนแล้ว') : null);
+    }) : [el('div', { class: 'muted', style: 'padding:14px' }, all.length ? 'ไม่พบนักศึกษาตามเงื่อนไข' : 'ยังไม่มีนักศึกษาในระบบ — เพิ่มที่เมนูจัดการผู้ใช้งาน')]));
+    paintCount();
+  };
+  allBox.addEventListener('change', () => { for (const x of visible()) if (!already.has(x.student_code)) allBox.checked ? picked.add(x.student_code) : picked.delete(x.student_code); paint(); });
+  year.addEventListener('change', () => { fillRooms(); paint(); });
+  [room, round].forEach((x) => x.addEventListener('change', paint));
+  search.addEventListener('input', paint);
+  codes.addEventListener('input', paintCount);
+  fillRooms(); paint();
+
+  const form = await openDialog('เลือกนักศึกษาเข้าสอบ', el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'form-grid' }, el('label', { class: 'field' }, 'รอบสอบ', round), el('label', { class: 'field' }, '1. ชั้นปี', year),
+      el('label', { class: 'field' }, '2. ห้อง', room), el('label', { class: 'field' }, 'ค้นหา', search)),
+    el('div', { class: 'pick-head' }, el('label', { class: 'check', style: 'margin:0' }, allBox, '3. เลือกทั้งหมดที่แสดง'), count),
+    listHost,
+    el('details', {}, el('summary', { class: 'small' }, 'หรือวางรหัสนักศึกษาเพิ่มเติม'), el('div', { style: 'margin-top:8px' }, codes)),
+    el('p', { class: 'muted small', style: 'margin:0' }, 'ระบบแบ่งชุดข้อสอบให้เท่า ๆ กัน และตรวจความจุห้องกับเพดานผู้สอบพร้อมกันก่อนบันทึก')),
+  'ลงทะเบียนผู้ที่เลือก', 'btn-primary', { wide: true });
   if (!form) return;
+  const chosen = [...new Set([...picked, ...codes.value.split(/[\s,;]+/).filter(Boolean)])];
+  if (!chosen.length) return toast('ยังไม่ได้เลือกนักศึกษา', 'error');
   try {
-    const res = mode.value === 'group'
-      ? await rpc('admin_register_group', { p_exam_id: examId, p_schedule_id: round.value, p_year_level: year.value ? Number(year.value) : null, p_class_group: group.value.trim() })
-      : await rpc('admin_register_examinees', { p_exam_id: examId, p_schedule_id: round.value, p_student_codes: codes.value.split(/[\s,;]+/).filter(Boolean) });
+    const res = await rpc('admin_register_examinees', { p_exam_id: examId, p_schedule_id: round.value, p_student_codes: chosen });
     const ok = res.filter((r) => r.ok).length;
     toast(`ลงทะเบียนสำเร็จ ${ok} คน · ไม่สำเร็จ ${res.length - ok} คน`, ok === res.length ? 'ok' : 'error', 8000);
     if (ok !== res.length) {
